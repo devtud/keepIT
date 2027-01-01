@@ -23,9 +23,18 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -33,12 +42,15 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import kotlinx.coroutines.delay
+import org.hyperstarit.keepitapp.BuildConfig
+import org.hyperstarit.keepitapp.dev.Perf
 import org.hyperstarit.keepitapp.ui.markdown.BODY_LINE_HEIGHT
 import org.hyperstarit.keepitapp.ui.markdown.BodyLineHeightStyle
 import org.hyperstarit.keepitapp.ui.markdown.HEADING_PREFIX
 import org.hyperstarit.keepitapp.ui.markdown.LineMetrics
 import org.hyperstarit.keepitapp.ui.markdown.MarkdownVisualTransformation
 import org.hyperstarit.keepitapp.ui.markdown.headingScale
+import org.hyperstarit.keepitapp.ui.markdown.isOnEmptyLineAbove
 import org.hyperstarit.keepitapp.ui.theme.KeepItColors
 import org.hyperstarit.keepitapp.ui.theme.LocalKeepItPalette
 import org.hyperstarit.keepitapp.ui.theme.noteSp
@@ -117,7 +129,7 @@ internal fun BodyField(
                     if (value.text.isEmpty()) Text("Take a note…", style = style.copy(color = KeepItColors.TextFaint))
                     Box(
                         propagateMinConstraints = true,
-                        modifier = Modifier.fillMaxWidth().drawWithContent {
+                        modifier = Modifier.fillMaxWidth().timeLayout().drawWithContent {
                             // The styling adds no characters, so positions in the two are the same. For
                             // a moment the layout can be that of the text before the last key press.
                             val text = layout?.takeIf { value.selection.max <= it.layoutInput.text.length }
@@ -125,15 +137,15 @@ internal fun BodyField(
                             if (text != null && !value.selection.collapsed) {
                                 val from = value.selection.min
                                 // A selection that takes in a line break ends on that line, not the next.
-                                val first = text.textExtent(from, size, metrics)
-                                val last = text.textExtent(value.selection.max - 1, size, metrics)
+                                val first = text.textExtent(value.text, from, size, metrics)
+                                val last = text.textExtent(value.text, value.selection.max - 1, size, metrics)
                                 clipRect(top = first.start, bottom = last.endInclusive) {
                                     drawPath(text.getPathForRange(from, value.selection.max), selectionColors.backgroundColor)
                                 }
                             }
                             drawContent()
                             if (text != null && hasCursor && blinkOn) {
-                                val extent = text.textExtent(value.selection.start, size, metrics)
+                                val extent = text.textExtent(value.text, value.selection.start, size, metrics)
                                 val x = text.getCursorRect(value.selection.start).left
                                 val width = 2.dp.toPx()
                                 drawRect(
@@ -145,25 +157,58 @@ internal fun BodyField(
                                     size = Size(width, extent.endInclusive - extent.start),
                                 )
                             }
-                        },
+                        }
+                            // A layer for the text alone: the cursor blinks without drawing it again.
+                            .graphicsLayer()
+                            .timeDrawing(),
                     ) {
                         field()
                     }
                 }
             },
-            modifier = modifier,
+            modifier = modifier.onPreviewKeyEvent { event ->
+                // From the empty line between two pieces of a long text, which the field takes for
+                // the line below it, the keys would stay where they are or go one line too far.
+                val at = value.selection.start
+                val stuck = value.selection.collapsed && layout?.layoutInput?.text?.isOnEmptyLineAbove(at) == true
+                val to = when (event.key) {
+                    Key.DirectionUp -> at - 1
+                    Key.DirectionDown -> at + 1
+                    else -> null
+                }
+                if (!stuck || to == null || event.type != KeyEventType.KeyDown || event.isShiftPressed) {
+                    false
+                } else {
+                    onValueChange(value.copy(selection = TextRange(to)))
+                    true
+                }
+            },
         )
     }
 }
 
+/** Times the drawing of what it is on, in a test build. */
+private fun Modifier.timeDrawing(): Modifier =
+    if (!BuildConfig.DEV) this else drawWithContent { Perf.time("Editor: draw the text") { drawContent() } }
+
+/** Times the laying out of what it is on, in a test build. */
+private fun Modifier.timeLayout(): Modifier = if (!BuildConfig.DEV) this else layout { measurable, constraints ->
+    val placeable = Perf.time("Editor: lay out the text") { measurable.measure(constraints) }
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
 /**
- * From the top to the bottom of the text on the line of [offset], without the room the line has
+ * From the top to the bottom of what is on the line of [offset] in [text], without the room the line has
  * around it: what the font takes, [size] being the body's text size, and more in a heading.
  */
-private fun TextLayoutResult.textExtent(offset: Int, size: Float, metrics: LineMetrics): ClosedFloatingPointRange<Float> {
-    val line = getLineForOffset(offset)
+private fun TextLayoutResult.textExtent(
+    text: String,
+    offset: Int,
+    size: Float,
+    metrics: LineMetrics,
+): ClosedFloatingPointRange<Float> {
+    val line = getLineForOffset(offset) - if (layoutInput.text.isOnEmptyLineAbove(offset)) 1 else 0
     val baseline = getLineBaseline(line)
-    val text = layoutInput.text.text
     val start = if (offset == 0) 0 else text.lastIndexOf('\n', offset - 1) + 1
     val level = text.substring(start, minOf(start + 7, text.length)).let { HEADING_PREFIX.find(it)?.value?.trim()?.length }
     val scaled = size * (level?.let(::headingScale) ?: 1f)

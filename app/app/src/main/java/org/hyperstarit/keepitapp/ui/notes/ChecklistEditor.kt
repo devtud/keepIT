@@ -207,6 +207,9 @@ internal class RowDrag(val id: Long, val grabbedAt: Float, val isSwipe: Boolean)
     /** How far each of the other rows stands aside to make room. */
     var shifts by mutableStateOf(emptyMap<Long, Float>())
 
+    /** The rows that took part so far, those back in their place included: the only ones to redraw. */
+    var involved by mutableStateOf(setOf(id))
+
     /** The dragged row's own step to the side, as it nests or un-nests. */
     val nudge = Animatable(0f)
     var nudgeTo = 0f
@@ -264,6 +267,12 @@ internal class ChecklistState(
         private set
     var settling by mutableStateOf<RowSettling?>(null)
         private set
+
+    /**
+     * The places of all rows on show, in order, for the arrow keys. Not handed to each row: a list
+     * made anew with every key press would have every row composed again with it.
+     */
+    var onShow: List<Int> = emptyList()
 
     /** Where each row on show rests in its column, top and bottom, wherever a drag draws it. */
     private val spans = HashMap<Long, ClosedFloatingPointRange<Float>>()
@@ -458,6 +467,9 @@ internal class ChecklistState(
 
         dragged.block = landing.block
         dragged.shifts = landing.shifts
+        if (!dragged.involved.containsAll(landing.shifts.keys) || !dragged.involved.containsAll(landing.block)) {
+            dragged.involved = dragged.involved + landing.shifts.keys + landing.block
+        }
         val nudge = (landing.drop.indent - items[landing.index].indent) * indentPx
         if (nudge != dragged.nudgeTo) {
             dragged.nudgeTo = nudge
@@ -578,7 +590,7 @@ internal fun ChecklistEditor(state: ChecklistState, canEdit: Boolean, liftedColo
             )
         }
         ?.let { items[it] }
-    val visible = sections.active.map { it.index } +
+    state.onShow = sections.active.map { it.index } +
         if (state.tickedOpen) sections.completed.mapNotNull { (it as? ChecklistDisplayRow.Item)?.index } else emptyList()
 
     // One real row, used by both halves so their controls and key handling stay identical.
@@ -591,7 +603,6 @@ internal fun ChecklistEditor(state: ChecklistState, canEdit: Boolean, liftedColo
                 state = state,
                 index = index,
                 item = item,
-                visible = visible,
                 offered = offered.takeIf { index == typingIndex },
                 canEdit = canEdit,
                 liftedColor = liftedColor,
@@ -629,8 +640,8 @@ internal fun ChecklistEditor(state: ChecklistState, canEdit: Boolean, liftedColo
 }
 
 /**
- * One row: handle, checkbox, text, remove. [index] is its place in the stored order and [visible]
- * the places of all rows on show, for the arrow keys.
+ * One row: handle, checkbox, text, remove. [index] is its place in the stored order. It is composed
+ * only when something of its own changes, which a long list depends on: mind what is read here.
  *
  * The text wraps onto as many lines as it needs, and the controls stay level with its first line.
  */
@@ -639,7 +650,6 @@ private fun ChecklistRow(
     state: ChecklistState,
     index: Int,
     item: EditableItem,
-    visible: List<Int>,
     offered: EditableItem?,
     canEdit: Boolean,
     liftedColor: Color,
@@ -657,9 +667,9 @@ private fun ChecklistRow(
     }
 
     // Under the finger, on the way to its new place, or standing aside for the row that is.
-    val drag = state.drag
+    val drag = remember(state, item) { derivedStateOf { state.drag?.takeIf { item.localId in it.involved } } }.value
     val held = drag?.takeIf { item.localId in it.block }
-    val settling = state.settling?.takeIf { item.localId in it.block }
+    val settling = remember(state, item) { derivedStateOf { state.settling?.takeIf { item.localId in it.block } } }.value
     val lifted = (held != null && !held.isSwipe) || (settling != null && !settling.isSwipe)
     // Starts at 0 with each drag and is gone with it, so that the moment a drag ends the rows are
     // drawn where the list now has them rather than gliding there a second time.
@@ -756,7 +766,6 @@ private fun ChecklistRow(
                     state = state,
                     index = index,
                     item = item,
-                    visible = visible,
                     canEdit = canEdit,
                     style = TextStyle(
                         fontSize = fontSize,
@@ -798,7 +807,6 @@ private fun ItemText(
     state: ChecklistState,
     index: Int,
     item: EditableItem,
-    visible: List<Int>,
     canEdit: Boolean,
     style: TextStyle,
     padding: PaddingValues,
@@ -840,7 +848,7 @@ private fun ItemText(
                             // Within a wrapped text the field moves the caret itself.
                             false
                         } else {
-                            val next = visible.getOrNull(visible.indexOf(index) + if (up) -1 else 1)
+                            val next = state.onShow.getOrNull(state.onShow.indexOf(index) + if (up) -1 else 1)
                             if (next != null) state.items[next].focusRequester.requestFocus()
                             // At the first/last row, keep the caret here rather than sending it to
                             // the start/end of this line.

@@ -1,6 +1,7 @@
 package org.hyperstarit.keepitapp.ui.markdown
 
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -48,10 +49,15 @@ class MarkdownVisualTransformation(
     private val palette: KeepItPalette,
     private val metrics: LineMetrics = LineMetrics.Roboto,
 ) : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText =
-        Perf.time("Editor: style the Markdown") {
-            TransformedText(markdownHighlight(text.text, palette, metrics), OffsetMapping.Identity)
-        }
+    /** The last text styled, and how: the field asks again each time only the cursor has moved. */
+    private var last: Pair<String, TransformedText>? = null
+
+    override fun filter(text: AnnotatedString): TransformedText {
+        last?.let { (source, styled) -> if (source == text.text) return styled }
+        return Perf.time("Editor: style the Markdown") {
+            TransformedText(inPieces(markdownHighlight(text.text, palette, metrics)), OffsetMapping.Identity)
+        }.also { last = text.text to it }
+    }
 
     // Equal per theme and font: the field re-filters when one of them changes, and only then.
     override fun equals(other: Any?): Boolean =
@@ -170,6 +176,49 @@ fun markdownHighlight(
     paragraphGaps(source, solid) { at, gap -> add(gapBelow(gap, metrics), at, at + 1) }
     return AnnotatedString(source, spans)
 }
+
+/** How long a piece of a long text is at least, in characters; a text shorter than two isn't cut. */
+private const val PIECE = 1000
+
+/** Stands in for the line break a piece would start with. It has no width, and no line ends at it. */
+internal const val PIECE_START = '\uFEFF'
+
+/**
+ * A long text cut at empty lines into pieces that are laid out by themselves.
+ *
+ * Android looks through all styles of a text for every line of it, both to lay it out and to draw it,
+ * so the work grows with the square of the length: a key press in a note of 22 000 characters took
+ * some 85 ms. In pieces, each line has only the styles of its own.
+ *
+ * In "a⏎⏎b" the first piece is "a⏎", and the empty line after that break is the one between the two.
+ * The second break would make one more at the start of the next piece, so [PIECE_START] takes its
+ * place. The text keeps its length, and every position in it stays what it was. One of them shows in
+ * another place, though: the one on that empty line counts as the next piece's first. `BodyField`
+ * draws the cursor where it belongs ([isOnEmptyLineAbove]).
+ */
+internal fun inPieces(styled: AnnotatedString): AnnotatedString {
+    val text = styled.text
+    if (text.length < 2 * PIECE) return styled
+    val starts = mutableListOf(0)
+    var at = text.indexOf("\n\n")
+    while (at != -1) {
+        val start = at + 1
+        if (start - starts.last() >= PIECE && text.length - start >= PIECE) starts += start
+        at = text.indexOf("\n\n", start)
+    }
+    if (starts.size == 1) return styled
+
+    val chars = text.toCharArray()
+    val pieces = starts.mapIndexed { i, start ->
+        if (start > 0) chars[start] = PIECE_START
+        AnnotatedString.Range(ParagraphStyle(), start, starts.getOrElse(i + 1) { text.length })
+    }
+    return AnnotatedString(String(chars), styled.spanStyles, pieces)
+}
+
+/** Whether [offset], in a text cut by [inPieces], is on the empty line above where it would show. */
+internal fun AnnotatedString.isOnEmptyLineAbove(offset: Int): Boolean =
+    offset > 0 && paragraphStyles.any { it.start == offset }
 
 /** What a level of nesting measures, and a space by itself, in the text's own size. */
 private const val INDENT_EM = 1.5f

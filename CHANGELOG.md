@@ -5,6 +5,11 @@ app. Earlier versions are on the [releases page](https://github.com/Richy1989/ke
 
 ## Unreleased
 
+### 🔧 Improvements
+
+- Typing in a long text note and ticking or dragging items in a long checklist take much less work in the
+  Android app.
+
 ### 📦 Deployment & Docs
 
 - Test builds of the Android app from this repository's Actions install as "keepIT dev", beside the

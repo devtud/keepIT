@@ -1334,7 +1334,9 @@ A note is one of several **types**, and any note can carry a background color an
      the text, so that they don't reach into that gap; the handles stay the field's own, and hang from
      the bottom of the line. The gap can't go above a paragraph instead: Android carries a line's
      height over to the next wrapped line of the same text. Heights come from the phone's own font
-     (`rememberLineMetrics`), and a checklist's text is centred on its checkbox by them too.
+     (`rememberLineMetrics`), and a checklist's text is centred on its checkbox by them too. A long text is
+     laid out in pieces, cut at empty lines (`inPieces`): Android looks through all styles of a text for
+     every line, so as a whole its cost grew with the square of its length.
 2. **Checklist note** — an ordered list of checkbox items; reorder, check off, add, remove. Ticked
    items display at the bottom of the list and return to their original slot when unticked — see
    `ChecklistItem.order` for the contract that makes that work on every client. Typing a new item

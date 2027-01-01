@@ -100,6 +100,41 @@ class MarkdownHighlightTest {
         }
     }
 
+    /** The pieces of a text as they are laid out, each by itself. */
+    private fun AnnotatedString.pieces() = paragraphStyles.map { text.substring(it.start, it.end) }
+
+    @Test
+    fun `a long text is cut at empty lines, and keeps its length and its lines`() {
+        val source = List(60) { "# Part $it\n- item ${"word ".repeat(12)}\n\n\ntext $it" }.joinToString("\n\n")
+        val styled = markdownHighlight(source, dim)
+        val cut = inPieces(styled)
+        val pieces = cut.pieces()
+
+        assertTrue("${pieces.size} pieces", pieces.size in 3..source.length / 1000)
+        assertEquals(source.length, cut.length)
+        assertEquals(styled.spanStyles, cut.spanStyles)
+        assertEquals(cut.text, pieces.joinToString(""))
+        // Only a line break is ever replaced, the second of two, and the first stays with its line.
+        val replaced = source.indices.filter { source[it] != cut.text[it] }
+        assertEquals(pieces.size - 1, replaced.size)
+        replaced.forEach { at ->
+            assertEquals("\n\n", source.substring(at - 1, at + 1))
+            assertEquals(PIECE_START, cut.text[at])
+            assertTrue(cut.isOnEmptyLineAbove(at))
+            assertTrue(!cut.isOnEmptyLineAbove(at + 1))
+        }
+        // A piece has one line more than it has line breaks, the empty one at its end included.
+        assertEquals(source.count { it == '\n' } + 1, pieces.sumOf { piece -> piece.count { it == '\n' } + 1 })
+    }
+
+    @Test
+    fun `a short text, or one without empty lines, stays whole`() {
+        for (source in listOf("", "a\n\nb", "word\n".repeat(1000), "x".repeat(1500) + "\n\nend")) {
+            val styled = markdownHighlight(source, dim)
+            assertTrue(inPieces(styled) === styled)
+        }
+    }
+
     @Test
     fun `a heading stands further from the text above it than from its own`() {
         fun gap(source: String) = markdownHighlight(source).spanStyles.mapNotNull { it.item.baselineShift }.single().multiplier
