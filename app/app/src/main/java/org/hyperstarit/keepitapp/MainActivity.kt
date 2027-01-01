@@ -15,6 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toArgb
+import org.hyperstarit.keepitapp.data.Sso
 import org.hyperstarit.keepitapp.data.SsoLink
 import org.hyperstarit.keepitapp.ui.AppRoot
 import org.hyperstarit.keepitapp.ui.Destination
@@ -94,7 +95,7 @@ class MainActivity : ComponentActivity() {
 
     /** The browser handing back a single sign-on (`keepit://sso?code=…` or `?error=…`); null for any other intent. */
     private fun ssoLinkFrom(intent: Intent?): SsoLink? {
-        val link = intent?.data?.takeIf { it.scheme == "keepit" && it.host == "sso" } ?: return null
+        val link = intent?.data?.takeIf { it.scheme == Sso.SCHEME && it.host == "sso" } ?: return null
         return SsoLink(code = link.getQueryParameter("code"), error = link.getQueryParameter("error"))
     }
 

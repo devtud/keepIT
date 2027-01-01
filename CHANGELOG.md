@@ -3,6 +3,13 @@
 What changed in each keepIT release, for people running the server and for users of the Android
 app. Earlier versions are on the [releases page](https://github.com/Richy1989/keepIT/releases).
 
+## Unreleased
+
+### 📦 Deployment & Docs
+
+- Test builds of the Android app from this repository's Actions install as "keepIT dev", beside the
+  released app. Signing in to one through single sign-on needs the updated server.
+
 ## 1.13.0
 
 ### ✨ New Features

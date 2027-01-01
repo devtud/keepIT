@@ -262,8 +262,15 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: keepit
           KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          # An app of its own ("keepIT dev"), so that it installs beside the released one.
+          DEV_BUILD: 'true'
         run: |
           ./gradlew :app:assembleRelease --no-daemon
+          AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          APK=$(ls app/build/outputs/apk/release/*.apk)
+          "$AAPT2" dump badging "$APK" | grep -E "^package:|^application-label:" | tee /tmp/badging
+          grep -q "name='io.github.devtud.keepit.dev'" /tmp/badging
+          "$AAPT2" dump xmltree --file AndroidManifest.xml "$APK" | grep -q '"keepit-dev"'
           [ -z "$KEYSTORE_PATH" ] || cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/keepit-$VERSION_NAME.apk"
       - name: Keep the APK small
         # 7.1 MB when this was added. One that grows past the limit has most likely taken in a library

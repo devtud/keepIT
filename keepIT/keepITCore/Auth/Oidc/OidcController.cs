@@ -22,10 +22,12 @@ public class OidcController(OidcOptions options, IConfiguration configuration, I
     /// base64url, of a secret it keeps (PKCE's S256). The sign-in then ends at
     /// <see cref="OidcAuthentication.AppLink"/> with a code for <c>POST /api/auth/sso-exchange</c>.
     /// </param>
+    /// <param name="app">"dev" from a test build of the app, which has a link of its own to come back by
+    /// (<see cref="OidcAuthentication.DevAppLink"/>). One of two fixed links, never an address.</param>
     [HttpGet("login")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
-    public async Task<IActionResult> Login([FromQuery] string? challenge = null)
+    public async Task<IActionResult> Login([FromQuery] string? challenge = null, [FromQuery] string? app = null)
     {
         if (!options.Enabled) return NotFound();
 
@@ -35,6 +37,7 @@ public class OidcController(OidcOptions options, IConfiguration configuration, I
             if (!AppSignInCodes.IsChallenge(challenge))
                 return BadRequest(new { error = "The challenge must be a SHA-256 hash in unpadded base64url." });
             properties.Items[OidcAuthentication.AppChallengeKey] = challenge;
+            if (app == "dev") properties.Items[OidcAuthentication.DevAppKey] = "1";
         }
 
         try

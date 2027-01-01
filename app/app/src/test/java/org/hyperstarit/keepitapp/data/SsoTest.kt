@@ -34,6 +34,14 @@ class SsoTest {
     }
 
     @Test
+    fun `a test build asks to be sent back by its own link`() {
+        assertTrue(Sso.startUrl("https://notes.example.com/", "v", dev = true).endsWith("&app=dev"))
+        assertTrue("app=" !in Sso.startUrl("https://notes.example.com/", "v", dev = false))
+        // These tests are built as the release is, and it keeps the link every server knows.
+        assertEquals("keepit", Sso.SCHEME)
+    }
+
+    @Test
     fun `every error the server sends has the same sentence as on the web`() {
         val web = generateSequence(File("").absoluteFile) { it.parentFile }
             .map { File(it, "web/src/auth/ssoError.ts") }.first { it.exists() }.readText()

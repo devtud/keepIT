@@ -22,10 +22,19 @@ public static class OidcAuthentication
     public const string AppLink = "keepit://sso";
 
     /// <summary>
+    /// The same for a test build of the app. It is installed beside the released one, and with one
+    /// link between them the phone could open either.
+    /// </summary>
+    public const string DevAppLink = "keepit-dev://sso";
+
+    /// <summary>
     /// Where the app's challenge travels while the user is at the provider: in the protocol's own
     /// state, encrypted. Present means the sign-in was started by the app.
     /// </summary>
     public const string AppChallengeKey = "app_challenge";
+
+    /// <summary>Travels the same way, and says that a test build started the sign-in.</summary>
+    public const string DevAppKey = "app_dev";
 
     public static IServiceCollection AddOidcSignIn(this IServiceCollection services, IConfiguration configuration)
     {
@@ -99,7 +108,7 @@ public static class OidcAuthentication
                     else if (AppChallenge(context.Properties) is { } challenge)
                     {
                         // The browser only carries the code: it is not signed in itself.
-                        next = $"{AppLink}?code={services.GetRequiredService<AppSignInCodes>().Issue(user.Id, challenge)}";
+                        next = $"{AppLinkFor(context.Properties)}?code={services.GetRequiredService<AppSignInCodes>().Issue(user.Id, challenge)}";
                     }
                     else
                     {
@@ -117,7 +126,10 @@ public static class OidcAuthentication
 
     /// <summary>Where a failed sign-in ends: in the app if that is where it began, else on the web's sign-in page.</summary>
     public static string ErrorUrl(string baseUrl, string code, AuthenticationProperties? properties) =>
-        AppChallenge(properties) is null ? $"{baseUrl}/login?sso={code}" : $"{AppLink}?error={code}";
+        AppChallenge(properties) is null ? $"{baseUrl}/login?sso={code}" : $"{AppLinkFor(properties)}?error={code}";
+
+    private static string AppLinkFor(AuthenticationProperties? properties) =>
+        properties?.Items.ContainsKey(DevAppKey) == true ? DevAppLink : AppLink;
 
     private static string? AppChallenge(AuthenticationProperties? properties) =>
         properties is not null && properties.Items.TryGetValue(AppChallengeKey, out var challenge) ? challenge : null;

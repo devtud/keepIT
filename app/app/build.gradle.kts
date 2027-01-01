@@ -17,6 +17,10 @@ val keystoreProps = Properties().apply {
 fun cred(key: String, env: String): String? =
     keystoreProps.getProperty(key) ?: System.getenv(env)
 
+// A test build, from every push to main (ci.yml): the release as it is, under an id of its own, so that
+// it installs beside the released app instead of over it. BuildConfig.DEV says so in the code.
+val isDevBuild = System.getenv("DEV_BUILD") == "true"
+
 val hasReleaseSigning = cred("storeFile", "KEYSTORE_PATH") != null
 
 android {
@@ -35,6 +39,12 @@ android {
         // This fork's own, so that it installs beside the original app. The code keeps the original
         // package (namespace above): nobody sees it, and renaming it would fight every upstream merge.
         applicationId = "io.github.devtud.keepit"
+        buildConfigField("boolean", "DEV", "$isDevBuild")
+        manifestPlaceholders["appLabel"] = if (isDevBuild) "keepIT dev" else "@string/app_name"
+        manifestPlaceholders["appIcon"] = if (isDevBuild) "@mipmap/ic_launcher_dev" else "@mipmap/ic_launcher"
+        manifestPlaceholders["appRoundIcon"] = if (isDevBuild) "@mipmap/ic_launcher_dev" else "@mipmap/ic_launcher_round"
+        // The link a sign-in comes back by (data/Sso.kt). With one for both, either app could open.
+        manifestPlaceholders["ssoScheme"] = if (isDevBuild) "keepit-dev" else "keepit"
         minSdk = 34
         targetSdk = 36
         // Static version is the source of truth — F-Droid reads these literals from the tagged
@@ -74,6 +84,7 @@ android {
             // Only sign when creds are available (CI or a local keystore.properties); otherwise the
             // release APK is left unsigned rather than failing the build.
             if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
+            if (isDevBuild) applicationIdSuffix = ".dev"
             // R8: tree-shake + minify. Without it the release APK ships every Material icon
             // (~10k unused classes) and all of Compose/SignalR/Retrofit unshrunk — ~50 MB of dex.
             isMinifyEnabled = true
@@ -115,6 +126,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

@@ -288,7 +288,9 @@ the API issues tokens.
   in the browser. The way back into an app is a link, `keepit://sso`, and any app on the phone can
   claim that link, so it carries no session: only a one-time code (`AppSignInCodes`: one minute, one
   try, in memory), good solely together with the secret whose SHA-256 hash was the challenge. The app
-  trades both here for what `/login` returns. The browser itself stays signed out.
+  trades both here for what `/login` returns. The browser itself stays signed out. A test build of the
+  app is installed beside the released one and adds `&app=dev`, which makes the link
+  `keepit-dev://sso`: with one link for both, the phone could open either.
 - `POST /login` — credentials → access token + refresh cookie. Failed attempts count toward
   Identity's per-account **lockout**; a locked account gets the same generic 401 as bad
   credentials (no account/lock-state enumeration). An address without an account costs the same

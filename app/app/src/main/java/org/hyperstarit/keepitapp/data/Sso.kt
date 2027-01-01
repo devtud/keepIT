@@ -3,6 +3,7 @@ package org.hyperstarit.keepitapp.data
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import org.hyperstarit.keepitapp.BuildConfig
 
 /** What the browser brought back at `keepit://sso`: a one-time [code], or the [error] that ended the sign-in. */
 data class SsoLink(val code: String?, val error: String?)
@@ -15,13 +16,17 @@ data class SsoProgress(val busy: Boolean = false, val error: String? = null)
 
 /**
  * Single sign-on, which happens in the browser: the user signs in with their provider there, and the
- * server sends the browser to `keepit://sso`, which opens this app again.
+ * server sends the browser to `keepit://sso`, which opens this app again. A test build, installed
+ * beside the released app, has a link of its own ([SCHEME]) and tells the server so.
  *
  * Any app on the phone can claim that link, so it carries a code and no session. The code is worth
  * nothing without the **verifier**, a secret made here that never leaves the app; the browser was only
  * given its hash, the **challenge** (PKCE). Free of Android types for the JVM tests.
  */
 object Sso {
+    /** The scheme of the link back, as in the manifest (`ssoScheme` in app/build.gradle.kts). */
+    val SCHEME: String = if (BuildConfig.DEV) "keepit-dev" else "keepit"
+
     private val base64Url = Base64.getUrlEncoder().withoutPadding()
 
     /** A new secret: 32 random bytes, 43 characters. */
@@ -32,8 +37,8 @@ object Sso {
         base64Url.encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)))
 
     /** The page to open in the browser; [serverUrl] ends in a slash, as [ApiClient.normalizeServerUrl] leaves it. */
-    fun startUrl(serverUrl: String, verifier: String): String =
-        "${serverUrl}api/auth/oidc/login?challenge=${challengeOf(verifier)}"
+    fun startUrl(serverUrl: String, verifier: String, dev: Boolean = BuildConfig.DEV): String =
+        "${serverUrl}api/auth/oidc/login?challenge=${challengeOf(verifier)}" + if (dev) "&app=dev" else ""
 
     /** The sentence for an error code from the server (`OidcErrors.cs`), the same as the web's `ssoError.ts`. */
     fun errorMessage(code: String?): String = when (code) {

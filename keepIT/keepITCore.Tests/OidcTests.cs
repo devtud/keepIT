@@ -28,9 +28,10 @@ public sealed class OidcTests
     private static readonly string Challenge = Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(Verifier)));
 
     /// <summary>Goes to the provider and back, and returns where the browser ends up.</summary>
-    private static async Task<string> SignInAsync(HttpClient browser, FakeOidcProvider provider, string? challenge = null)
+    private static async Task<string> SignInAsync(HttpClient browser, FakeOidcProvider provider, string? challenge = null, string? app = null)
     {
-        var start = await browser.GetAsync("/api/auth/oidc/login" + (challenge is null ? "" : $"?challenge={challenge}"));
+        var start = await browser.GetAsync("/api/auth/oidc/login"
+            + (challenge is null ? "" : $"?challenge={challenge}") + (app is null ? "" : $"&app={app}"));
         Assert.Equal(HttpStatusCode.Redirect, start.StatusCode);
         var query = HttpUtility.ParseQueryString(start.Headers.Location!.Query);
         provider.Nonce = query["nonce"];
@@ -145,6 +146,23 @@ public sealed class OidcTests
         Assert.Equal("ada@example.com", (await UserAsync(app)).GetProperty("email").GetString());
 
         Assert.Equal(HttpStatusCode.BadRequest, (await ExchangeAsync(Browser(api), code, Verifier)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("dev", "keepit-dev://sso")]
+    [InlineData(null, "keepit://sso")]
+    // Only the two links there are: what is asked for is never used as an address.
+    [InlineData("https://evil.example.com", "keepit://sso")]
+    public async Task A_test_build_of_the_app_is_sent_back_by_its_own_link(string? app, string link)
+    {
+        using var provider = new FakeOidcProvider();
+        await using var api = provider.Host();
+
+        var back = await SignInAsync(Browser(api), provider, Challenge, app is null ? null : Uri.EscapeDataString(app));
+
+        Assert.StartsWith(link + "?code=", back);
+        var code = HttpUtility.ParseQueryString(new Uri(back).Query)["code"]!;
+        (await ExchangeAsync(Browser(api), code, Verifier)).EnsureSuccessStatusCode();
     }
 
     [Fact]
