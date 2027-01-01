@@ -128,6 +128,31 @@ class MarkdownHighlightTest {
     }
 
     @Test
+    fun `styled piece by piece, a text looks as it does styled whole`() {
+        val blocks = listOf(
+            "# Title", "plain words", "two\nlines of **bold\nover both**", "- a\n- b\n  - c", "- [x] done\n- [ ] not",
+            "1. one\n2. two", "- item\n\n  more of it", "- item\n\n- next", "> quote\n> more", "```\ncode\n\nmore *code*\n```",
+            "~~~\n# not a title\n~~~", "    indented\n\n    code", "| a | b |\n|---|---|\n| 1 | 2 |", "Title\n===",
+            "[label](https://x.y) and `code`", "<mark data-color=\"green\">lit</mark> https://bare.example", "***", "<div>\nhtml\n</div>",
+            "```\nnever closed", "[x]: https://x.y", "see [x]", "<!-- a\n\ncomment -->",
+        )
+        val random = kotlin.random.Random(3)
+        // One styler throughout, as in the editor: each text finds the styles of the one before.
+        val styler = PieceStyler(dim, least = 12)
+        var cut = 0
+        repeat(3000) {
+            val source = List(random.nextInt(2, 9)) { blocks.random(random) }
+                .joinToString("") { it + if (random.nextInt(4) == 0) "\n" else "\n".repeat(random.nextInt(2, 4)) }
+            if (pieceStarts(source, 12).size > 1) cut++
+            val whole = markdownHighlight(source, dim)
+            val pieced = styler.style(source)
+            assertEquals(source, pieced.text)
+            assertEquals(source, whole.spanStyles.map { it.toString() }.sorted(), pieced.spanStyles.map { it.toString() }.sorted())
+        }
+        assertTrue("$cut texts were cut", cut > 1000)
+    }
+
+    @Test
     fun `a short text, or one without empty lines, stays whole`() {
         for (source in listOf("", "a\n\nb", "word\n".repeat(1000), "x".repeat(1500) + "\n\nend")) {
             val styled = markdownHighlight(source, dim)

@@ -51,11 +51,12 @@ class MarkdownVisualTransformation(
 ) : VisualTransformation {
     /** The last text styled, and how: the field asks again each time only the cursor has moved. */
     private var last: Pair<String, TransformedText>? = null
+    private val styler = PieceStyler(palette, metrics)
 
     override fun filter(text: AnnotatedString): TransformedText {
         last?.let { (source, styled) -> if (source == text.text) return styled }
         return Perf.time("Editor: style the Markdown") {
-            TransformedText(inPieces(markdownHighlight(text.text, palette, metrics)), OffsetMapping.Identity)
+            TransformedText(inPieces(styler.style(text.text)), OffsetMapping.Identity)
         }.also { last = text.text to it }
     }
 
@@ -198,14 +199,7 @@ internal const val PIECE_START = '\uFEFF'
  */
 internal fun inPieces(styled: AnnotatedString): AnnotatedString {
     val text = styled.text
-    if (text.length < 2 * PIECE) return styled
-    val starts = mutableListOf(0)
-    var at = text.indexOf("\n\n")
-    while (at != -1) {
-        val start = at + 1
-        if (start - starts.last() >= PIECE && text.length - start >= PIECE) starts += start
-        at = text.indexOf("\n\n", start)
-    }
+    val starts = pieceStarts(text)
     if (starts.size == 1) return styled
 
     val chars = text.toCharArray()
@@ -214,6 +208,61 @@ internal fun inPieces(styled: AnnotatedString): AnnotatedString {
         AnnotatedString.Range(ParagraphStyle(), start, starts.getOrElse(i + 1) { text.length })
     }
     return AnnotatedString(String(chars), styled.spanStyles, pieces)
+}
+
+/**
+ * Where the pieces of a long text start, each at least [least] characters: after an empty line, at a
+ * line that isn't indented, outside a code block. Nothing of Markdown goes on over such a place, but
+ * for what [NEEDS_WHOLE] finds, so a piece can also be styled by itself.
+ */
+internal fun pieceStarts(text: String, least: Int = PIECE): List<Int> {
+    val starts = mutableListOf(0)
+    if (text.length < 2 * least) return starts
+    var fence: String? = null
+    var read = 0
+    var at = text.indexOf("\n\n")
+    while (at != -1) {
+        val start = at + 1
+        val next = text.getOrNull(start + 1)
+        if (next != null && !next.isWhitespace() && start - starts.last() >= least && text.length - start >= least) {
+            fence = text.substring(read, start).split('\n').fold(fence, ::nextFence)
+            read = start
+            if (fence == null) starts += start
+        }
+        at = text.indexOf("\n\n", start)
+    }
+    return starts
+}
+
+/** A link defined apart from where it is used, and HTML that an empty line doesn't end. */
+private val NEEDS_WHOLE = Regex("""^ {0,3}\[[^\]]+\]:|<(?:[!?]|pre|script|style|textarea)""", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
+
+/**
+ * [markdownHighlight] for a text being typed: a long one is styled piece by piece, and the pieces that
+ * are as they were the last time keep their styles. What comes out is the same.
+ */
+internal class PieceStyler(
+    private val palette: KeepItPalette,
+    private val metrics: LineMetrics = LineMetrics.Roboto,
+    private val least: Int = PIECE,
+) {
+    private var known = emptyMap<String, List<AnnotatedString.Range<SpanStyle>>>()
+
+    fun style(source: String): AnnotatedString {
+        val starts = pieceStarts(source, least)
+        if (starts.size == 1 || NEEDS_WHOLE.containsMatchIn(source)) return markdownHighlight(source, palette, metrics)
+
+        val now = HashMap<String, List<AnnotatedString.Range<SpanStyle>>>()
+        val spans = ArrayList<AnnotatedString.Range<SpanStyle>>()
+        starts.forEachIndexed { i, start ->
+            val piece = source.substring(start, starts.getOrElse(i + 1) { source.length })
+            val styles = known[piece] ?: now[piece] ?: markdownHighlight(piece, palette, metrics).spanStyles
+            now[piece] = styles
+            styles.forEach { spans += AnnotatedString.Range(it.item, it.start + start, it.end + start) }
+        }
+        known = now
+        return AnnotatedString(source, spans)
+    }
 }
 
 /** Whether [offset], in a text cut by [inPieces], is on the empty line above where it would show. */

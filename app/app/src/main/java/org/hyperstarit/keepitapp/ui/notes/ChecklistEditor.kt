@@ -311,8 +311,9 @@ internal class ChecklistState(
     }
 
     /** Inserts after the row's whole group, at the depth Enter continues, and focuses it. */
-    fun insertAfter(index: Int) {
-        if (isFull) return
+    fun insertAfter(item: EditableItem) {
+        val index = items.indexOf(item)
+        if (isFull || index < 0) return
         val dtos = asDtos()
         val at = dtos.insertionIndexAfter(index).coerceIn(0, items.size)
         val newItem = EditableItem(newChecklistRowId(), "", false, indent = dtos.newItemIndentAfter(index), addedHere = true)
@@ -322,7 +323,9 @@ internal class ChecklistState(
     }
 
     /** Removes a row; a parent's direct children are promoted rather than silently lost. */
-    fun remove(index: Int) {
+    fun remove(item: EditableItem) {
+        val index = items.indexOf(item)
+        if (index < 0) return
         val children = asDtos().childIndicesOf(index).toSet()
         items.forEachIndexed { at, item -> if (at in children) item.indent = 0 }
         items.removeAt(index)
@@ -331,7 +334,9 @@ internal class ChecklistState(
     }
 
     /** Applies the parent/child checked rule to the rows. */
-    fun toggle(index: Int, checked: Boolean) {
+    fun toggle(item: EditableItem, checked: Boolean) {
+        val index = items.indexOf(item)
+        if (index < 0) return
         Perf.action("Checklist, ticking", forMs = 500)
         val next = asDtos().withCheckedAt(index, checked)
         next.forEachIndexed { at, dto -> items[at].isChecked = dto.isChecked }
@@ -339,7 +344,9 @@ internal class ChecklistState(
     }
 
     /** Indents/outdents one row, flattening a parent's group when it moves under a sub-item. */
-    fun indent(index: Int, level: Int): Boolean {
+    fun indent(item: EditableItem, level: Int): Boolean {
+        val index = items.indexOf(item)
+        if (index < 0) return false
         // Outdenting is always safe; indenting waits for a server that keeps it (see canNest).
         if (level > 0 && !canNest) return false
         val next = asDtos().withIndentAt(index, level)
@@ -363,15 +370,14 @@ internal class ChecklistState(
     }
 
     /**
-     * What the keyboard, or a paste, made of the row at [index]. A line break never stays in a row:
+     * What the keyboard, or a paste, made of a row. A line break never stays in a row:
      * one typed is Enter, which starts the next row, and text that brings its own becomes rows.
      */
-    fun edit(index: Int, next: TextFieldValue) {
+    fun edit(item: EditableItem, next: TextFieldValue) {
         Perf.action("Checklist, typing")
-        val item = items[index]
         when {
-            isEnterTyped(item.text, next.text, next.selection.max) -> insertAfter(index)
-            next.text.any { it == '\n' || it == '\r' } -> pasteRows(index, next)
+            isEnterTyped(item.text, next.text, next.selection.max) -> insertAfter(item)
+            next.text.any { it == '\n' || it == '\r' } -> pasteRows(item, next)
             else -> {
                 // A moved caret is no typing: only a changed text offers.
                 if (next.text != item.text) typing = item.localId
@@ -381,7 +387,9 @@ internal class ChecklistState(
     }
 
     /** Each line becomes a row (see [splitPastedRow]) and the caret ends up behind the paste. */
-    private fun pasteRows(index: Int, pasted: TextFieldValue) {
+    private fun pasteRows(item: EditableItem, pasted: TextFieldValue) {
+        val index = items.indexOf(item)
+        if (index < 0) return
         val end = pasted.selection.max.coerceIn(0, pasted.text.length)
         val split = splitPastedRow(
             head = pasted.text.substring(0, end),
@@ -594,24 +602,24 @@ internal fun ChecklistEditor(state: ChecklistState, canEdit: Boolean, liftedColo
         if (state.tickedOpen) sections.completed.mapNotNull { (it as? ChecklistDisplayRow.Item)?.index } else emptyList()
 
     // One real row, used by both halves so their controls and key handling stay identical.
-    val row: @Composable (Int) -> Unit = { index ->
-        val item = items[index]
-        // Keyed by the row's stable local id, so a row that moves carries its composable state — and
-        // its focus — along with it.
-        key(item.localId) {
-            ChecklistRow(
-                state = state,
-                index = index,
-                item = item,
-                offered = offered.takeIf { index == typingIndex },
-                canEdit = canEdit,
-                liftedColor = liftedColor,
-            )
-        }
+    val row: @Composable (EditableItem) -> Unit = { item ->
+        ChecklistRow(
+            state = state,
+            item = item,
+            offered = offered.takeIf { item.localId == state.typing },
+            canEdit = canEdit,
+            liftedColor = liftedColor,
+        )
     }
 
     Column {
-        sections.active.forEach { row(it.index) }
+        // Keyed by the row's stable local id, so a row that moves carries its composable state — and
+        // its focus — along with it. Here, around the call, where the rows are each other's siblings:
+        // inside [row] each key is alone, and a row gone made every row below it anew.
+        sections.active.forEach { shown ->
+            val item = items[shown.index]
+            key(item.localId) { row(item) }
+        }
         key("add-item") {
             if (canEdit) AddItem(isFull = state.isFull, onAdd = { state.add() })
         }
@@ -629,8 +637,13 @@ internal fun ChecklistEditor(state: ChecklistState, canEdit: Boolean, liftedColo
                 Column {
                     sections.completed.forEach { shown ->
                         when (shown) {
-                            is ChecklistDisplayRow.Heading -> ChecklistHeading(shown.text, showHandle = canEdit)
-                            is ChecklistDisplayRow.Item -> row(shown.index)
+                            is ChecklistDisplayRow.Heading -> key("heading", shown.parentIndex) {
+                                ChecklistHeading(shown.text, showHandle = canEdit)
+                            }
+                            is ChecklistDisplayRow.Item -> {
+                                val item = items[shown.index]
+                                key(item.localId) { row(item) }
+                            }
                         }
                     }
                 }
@@ -640,15 +653,15 @@ internal fun ChecklistEditor(state: ChecklistState, canEdit: Boolean, liftedColo
 }
 
 /**
- * One row: handle, checkbox, text, remove. [index] is its place in the stored order. It is composed
- * only when something of its own changes, which a long list depends on: mind what is read here.
+ * One row: handle, checkbox, text, remove. It is composed only when something of its own changes, which
+ * a long list depends on: mind what is read here. So it isn't told its place in the list either, which
+ * changes with each row added above it.
  *
  * The text wraps onto as many lines as it needs, and the controls stay level with its first line.
  */
 @Composable
 private fun ChecklistRow(
     state: ChecklistState,
-    index: Int,
     item: EditableItem,
     offered: EditableItem?,
     canEdit: Boolean,
@@ -748,7 +761,7 @@ private fun ChecklistRow(
                 }
                 Checkbox(
                     checked = item.isChecked,
-                    onCheckedChange = { if (canEdit) state.toggle(index, it) },
+                    onCheckedChange = { if (canEdit) state.toggle(item, it) },
                     enabled = canEdit,
                     // The box sits on the note's colour, where BorderStrong is at most 1.7:1:
                     // BorderControl is the outline that shows on all of them. A viewer's boxes are
@@ -764,7 +777,6 @@ private fun ChecklistRow(
                 )
                 ItemText(
                     state = state,
-                    index = index,
                     item = item,
                     canEdit = canEdit,
                     style = TextStyle(
@@ -784,7 +796,7 @@ private fun ChecklistRow(
                     modifier = Modifier.weight(1f),
                 )
                 if (canEdit) {
-                    IconButton(onClick = { state.remove(index) }, modifier = Modifier.size(rowHeight)) {
+                    IconButton(onClick = { state.remove(item) }, modifier = Modifier.size(rowHeight)) {
                         Icon(
                             Icons.Filled.Clear,
                             contentDescription = "Remove item",
@@ -805,7 +817,6 @@ private fun ChecklistRow(
 @Composable
 private fun ItemText(
     state: ChecklistState,
-    index: Int,
     item: EditableItem,
     canEdit: Boolean,
     style: TextStyle,
@@ -817,13 +828,13 @@ private fun ItemText(
 
     BasicTextField(
         value = item.value,
-        onValueChange = { state.edit(index, it) },
+        onValueChange = { state.edit(item, it) },
         readOnly = !canEdit,
         textStyle = style,
         cursorBrush = SolidColor(KeepItColors.AccentInk),
         // The keyboard shows "next" rather than a line break.
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-        keyboardActions = KeyboardActions(onNext = { state.insertAfter(index) }),
+        keyboardActions = KeyboardActions(onNext = { state.insertAfter(item) }),
         onTextLayout = { lines[0] = it },
         decorationBox = { field ->
             Box(modifier = Modifier.fillMaxWidth().padding(padding)) {
@@ -841,14 +852,14 @@ private fun ItemText(
             .onPreviewKeyEvent { event ->
                 if (!canEdit || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key) {
-                    Key.Tab -> state.indent(index, if (event.nativeKeyEvent.isShiftPressed) 0 else 1)
+                    Key.Tab -> state.indent(item, if (event.nativeKeyEvent.isShiftPressed) 0 else 1)
                     Key.DirectionUp, Key.DirectionDown -> {
                         val up = event.key == Key.DirectionUp
                         if (lines[0].hasLineBeyond(item.value.selection.end, up)) {
                             // Within a wrapped text the field moves the caret itself.
                             false
                         } else {
-                            val next = state.onShow.getOrNull(state.onShow.indexOf(index) + if (up) -1 else 1)
+                            val next = state.onShow.getOrNull(state.onShow.indexOf(state.items.indexOf(item)) + if (up) -1 else 1)
                             if (next != null) state.items[next].focusRequester.requestFocus()
                             // At the first/last row, keep the caret here rather than sending it to
                             // the start/end of this line.
