@@ -13,6 +13,10 @@ app. Earlier versions are on the [releases page](https://github.com/Richy1989/ke
 
 ### 🔧 Improvements
 
+- Checklists in the Android app: a long item wraps onto more lines instead of scrolling sideways, the
+  other items make room while you drag one, and the rows stand closer together. Drag an item to the
+  right to nest it under the one above, to the left to take it out again; it now keeps its level when
+  you only move it up or down.
 - The Android app asks for the server first, then shows the ways to sign in that it offers.
 - Much less data: a change to a note makes other devices fetch that note, not all of them. With 200
   notes, about 1 kB instead of 380 kB each time, and answers are compressed. Web and Android; both need

@@ -17,8 +17,8 @@ import java.text.Normalizer
  * hasn't renumbered yet (an optimistic note still sitting in the outbox).
  *
  * Every read-only checklist surface goes through this: the note card preview, the widget preview.
- * The editor holds `EditableItem`s rather than DTOs and applies the same partition over its home
- * list — see `displayRows` in `ui/notes/EditorScreen.kt`.
+ * The editor holds `EditableItem`s rather than DTOs and shows its home list in [sections] — see
+ * `ui/notes/ChecklistEditor.kt`.
  */
 fun List<ChecklistItemDto>.inDisplayOrder(): List<ChecklistItemDto> =
     sortedWith(compareBy({ it.isChecked }, { it.order }))
@@ -28,8 +28,8 @@ data class PastedRows(val rows: List<String>, val caret: Int)
 
 /**
  * What text with line breaks makes of the checklist row it is pasted into: **each line a row of
- * its own**, as the same text pasted into a document would read. A row's field shows one line, so
- * the lot would otherwise sit in that row with the line breaks inside it.
+ * its own**, as the same text pasted into a document would read. The lot would otherwise sit in
+ * that row with the line breaks inside it.
  *
  * [head] is the row's text up to the caret with the pasted text added, [tail] is what followed the
  * caret, and [room] is how many more rows the checklist can take. The first of the rows replaces

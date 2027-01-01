@@ -7,36 +7,19 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -44,18 +27,13 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -73,54 +51,30 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -131,7 +85,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlin.math.abs
 import org.hyperstarit.keepitapp.AppContainer
 import org.hyperstarit.keepitapp.data.AudioRecorder
 import org.hyperstarit.keepitapp.data.ChecklistItemDto
@@ -151,66 +104,16 @@ import org.hyperstarit.keepitapp.data.newChecklistRowId
 import org.hyperstarit.keepitapp.data.offline.changedFields
 import org.hyperstarit.keepitapp.data.offline.notYetIn
 import org.hyperstarit.keepitapp.data.rowsToSave
-import org.hyperstarit.keepitapp.data.splitPastedRow
-import org.hyperstarit.keepitapp.data.suggestFromChecked
 import org.hyperstarit.keepitapp.data.textFromChecklist
 import org.hyperstarit.keepitapp.ui.markdown.HighlightMarks
 import org.hyperstarit.keepitapp.ui.markdown.MarkdownText
 import org.hyperstarit.keepitapp.ui.markdown.MarkdownVisualTransformation
 import org.hyperstarit.keepitapp.ui.markdown.applyMarkdown
 import org.hyperstarit.keepitapp.ui.markdown.continueListOnEnter
-import org.hyperstarit.keepitapp.data.ChecklistDisplayRow
-import org.hyperstarit.keepitapp.data.canIndentAt
-import org.hyperstarit.keepitapp.data.canOutdentAt
-import org.hyperstarit.keepitapp.data.childIndicesOf
-import org.hyperstarit.keepitapp.data.insertionIndexAfter
-import org.hyperstarit.keepitapp.data.newItemIndentAfter
-import org.hyperstarit.keepitapp.data.sections
-import org.hyperstarit.keepitapp.data.withCheckedAt
-import org.hyperstarit.keepitapp.data.withIndentAt
 import org.hyperstarit.keepitapp.ui.theme.KeepItColors
 import org.hyperstarit.keepitapp.ui.theme.LocalKeepItPalette
 import org.hyperstarit.keepitapp.ui.theme.noteSp
 import org.hyperstarit.keepitapp.ui.theme.noteSwatch
-
-/**
- * A checklist row being edited. `id` is kept so the server reconciles instead of recreating;
- * `localId` is a stable client key (for focus targeting) since new rows have no server id yet.
- *
- * The text is held with its caret ([value]), not as a bare String, so that a row made by a paste
- * can say where the caret goes: behind what was pasted, [caret], rather than at the row's start.
- *
- * [addedHere] marks a row this editor made (Add item, Enter, a paste): only such a row is offered
- * a ticked one while it is typed (see [suggestFromChecked]), never one being edited. Taking the
- * offer makes the row that ticked row, [id] included, so it is no longer new — the rows the web
- * picks out by their missing id.
- *
- * A row is one scrolling line, so a long one shows the part around its caret. [isFocused] lets the
- * editor keep the caret at the start of every row that isn't being typed in, so such a row reads
- * from its first word rather than from wherever the last edit left it (the web resets the same).
- */
-private class EditableItem(
-    id: String?,
-    text: String,
-    isChecked: Boolean,
-    indent: Int = 0,
-    caret: Int = text.length,
-    addedHere: Boolean = false,
-) {
-    var id = id
-    var addedHere = addedHere
-    val localId = nextLocalId++
-    val focusRequester = FocusRequester()
-    var isFocused = false
-    var value by mutableStateOf(TextFieldValue(text, TextRange(caret)))
-    val text: String get() = value.text
-    var isChecked by mutableStateOf(isChecked)
-    var indent by mutableStateOf(indent)
-
-    companion object {
-        private var nextLocalId = 0L
-    }
-}
 
 /**
  * Full-note editor, the phone twin of the web NoteEditorModal: title, body or checklist. Tools that
@@ -266,7 +169,12 @@ fun EditorScreen(
         (initialTitle.orEmpty().length > NoteLimits.TITLE || initialBody.orEmpty().length > NoteLimits.BODY)
     var color by remember { mutableStateOf<String?>(null) }
     var background by remember { mutableStateOf<String?>(null) }
-    val items = remember { mutableStateListOf<EditableItem>() }
+    val density = LocalDensity.current
+    val checklist = remember {
+        with(density) { ChecklistState(scope, CHECKLIST_INDENT.toPx(), CHECKLIST_NEST_THRESHOLD.toPx()) }
+    }
+    SideEffect { checklist.canNest = canNest }
+    val items = checklist.items
     var listIds by remember { mutableStateOf(setOf<String>()) }
     var showColorSheet by remember { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
@@ -275,27 +183,6 @@ fun EditorScreen(
     var showListsSheet by remember { mutableStateOf(false) }
     // The name typed into [ListsSheet] when "Create" was tapped; null while no new list is asked for.
     var newListName by remember { mutableStateOf<String?>(null) }
-    // The row whose text field should grab focus next (a just-added checklist item).
-    var focusTargetLocalId by remember { mutableStateOf<Long?>(null) }
-    // The new row being typed into: the one row a ticked one is offered for. Typing sets it, not
-    // focus, so the offer comes and goes with the typing; leaving the row, or anything that moves
-    // rows about, clears it.
-    var typingLocalId by remember { mutableStateOf<Long?>(null) }
-    // The ticked rows fold away under a header that counts them ([TickedHeader]), so the list
-    // shows what is still to do. Folded each time a note opens.
-    var tickedOpen by remember { mutableStateOf(false) }
-
-    // Drag state for the Google Keep-style grip: which row is moving, how far the finger has
-    // travelled, which row it is over, and each row's root coordinates for hit-testing.
-    val density = LocalDensity.current
-    val indentStepPx = with(density) { 24.dp.toPx() }
-    val indentThresholdPx = with(density) { 28.dp.toPx() }
-    var draggingLocalId by remember { mutableStateOf<Long?>(null) }
-    var dragOffset by remember { mutableStateOf(Offset.Zero) }
-    var dragTargetLocalId by remember { mutableStateOf<Long?>(null) }
-    var dragStartCenterY by remember { mutableStateOf(0f) }
-    val rowBounds = remember { mutableStateMapOf<Long, ClosedRange<Float>>() }
-
     // The content as it was loaded, or as it was last saved; see [persist]. List membership isn't in
     // it: that is the caller's own, compared and saved on its own.
     fun contentSignature() = editSignatureOf(type, title, body.text, color, background, emptySet(), items)
@@ -368,155 +255,6 @@ fun EditorScreen(
     val atImageLimit = (live?.media?.count { !it.isAudio } ?: 0) +
         pending.count { !it.isAudio } >= MAX_IMAGES_PER_NOTE
 
-    /** The editor's rows as DTOs, so the shared indent/checked rules can be applied to them. */
-    fun asDtos(): List<ChecklistItemDto> = items.mapIndexed { index, item ->
-        ChecklistItemDto(
-            id = item.id,
-            text = item.text,
-            isChecked = item.isChecked,
-            indent = item.indent,
-            order = index,
-        )
-    }
-
-    /** The single-level pass the server runs, after a removal that may have orphaned a row. */
-    fun normalizeIndents() {
-        var seenTopLevel = false
-        items.forEach { item ->
-            val level = if (item.indent > 0 && seenTopLevel) 1 else 0
-            if (level == 0) seenTopLevel = true
-            item.indent = level
-        }
-    }
-
-    /** Adds a new top-level row at the end, where "Add item" and an empty checklist start. */
-    fun addItem() {
-        if (items.size >= NoteLimits.CHECKLIST_ITEMS) return
-        val newItem = EditableItem(newChecklistRowId(), "", false, indent = 0, addedHere = true)
-        items.add(newItem)
-        focusTargetLocalId = newItem.localId
-        typingLocalId = null
-    }
-
-    /** Inserts after the row's whole group, at the depth Enter continues, and focuses it. */
-    fun insertItemAfter(index: Int) {
-        if (items.size >= NoteLimits.CHECKLIST_ITEMS) return
-        val dtos = asDtos()
-        val at = dtos.insertionIndexAfter(index).coerceIn(0, items.size)
-        val newItem = EditableItem(newChecklistRowId(), "", false, indent = dtos.newItemIndentAfter(index), addedHere = true)
-        items.add(at, newItem)
-        focusTargetLocalId = newItem.localId
-        typingLocalId = null
-    }
-
-    /** Removes a row; a parent's direct children are promoted rather than silently lost. */
-    fun removeItem(index: Int) {
-        val children = asDtos().childIndicesOf(index).toSet()
-        items.forEachIndexed { at, item -> if (at in children) item.indent = 0 }
-        items.removeAt(index)
-        normalizeIndents()
-        typingLocalId = null
-    }
-
-    /** Applies the parent/child checked rule to the editor's rows. */
-    fun toggleItem(index: Int, checked: Boolean) {
-        val next = asDtos().withCheckedAt(index, checked)
-        next.forEachIndexed { at, dto -> items[at].isChecked = dto.isChecked }
-        typingLocalId = null
-    }
-
-    /** Indents/outdents one row, flattening a parent's group when it moves under a sub-item. */
-    fun indentItem(index: Int, level: Int): Boolean {
-        // Outdenting is always safe; indenting waits for a server that keeps it (see canNest).
-        if (level > 0 && !canNest) return false
-        val next = asDtos().withIndentAt(index, level)
-        val changed = next[index].indent != items[index].indent
-        items[index].indent = next[index].indent
-        return changed
-    }
-
-    /**
-     * Moves a row, or a top-level parent's whole group, to the target's position and level. The
-     * dropped row takes the target's indent, so dropping beside a sub-item makes it one too.
-     */
-    fun moveItem(from: Int, to: Int) {
-        if (from == to || from !in items.indices || to !in items.indices) return
-        if (items[from].isChecked != items[to].isChecked) return
-
-        val dtos = asDtos()
-        val fromIsSub = items[from].indent > 0
-        val groupEnd = if (fromIsSub) from + 1 else dtos.insertionIndexAfter(from)
-        // A parent cannot land inside its own group.
-        if (!fromIsSub && to in from until groupEnd) return
-
-        val targetIsSub = items[to].indent > 0
-        val insertion = if (targetIsSub) {
-            if (from < to) to + 1 else to
-        } else {
-            if (from < to) dtos.insertionIndexAfter(to) else to
-        }
-        val targetIndent = items[to].indent.coerceIn(0, 1)
-        val group = items.subList(from, groupEnd).toList()
-
-        repeat(group.size) { items.removeAt(from) }
-        val at = (insertion - if (from < insertion) group.size else 0).coerceIn(0, items.size)
-        group.first().indent = targetIndent
-        items.addAll(at, group)
-        normalizeIndents()
-    }
-
-    /** Ends a grip drag: horizontal travel wins, otherwise the row moves onto the row it is over. */
-    fun finishDrag() {
-        val id = draggingLocalId
-        val from = items.indexOfFirst { it.localId == id }
-        val target = items.indexOfFirst { it.localId == dragTargetLocalId }
-        if (from >= 0) {
-            if (abs(dragOffset.x) >= indentThresholdPx) {
-                indentItem(from, if (dragOffset.x > 0) 1 else 0)
-            } else if (target >= 0) {
-                moveItem(from, target)
-            }
-        }
-
-        draggingLocalId = null
-        dragOffset = Offset.Zero
-        dragTargetLocalId = null
-    }
-
-    // The new row [typed] takes the ticked row [offered]: it becomes that row, unticked, in the new
-    // row's place (where the user is typing), and the ticked one is gone. The id comes along, so the
-    // server sees the item come back rather than a new one; the field stays the same, so the caret
-    // and the keyboard stay where they are.
-    fun takeOffer(typed: EditableItem, offered: EditableItem) {
-        typed.id = offered.id
-        typed.value = TextFieldValue(offered.text, TextRange(offered.text.length))
-        typed.addedHere = false
-        items.remove(offered)
-        typingLocalId = null
-    }
-
-    // Text with line breaks arrived in the row at [index]: a paste, since the keyboard's Enter is
-    // the "next" action and never types one. Each line becomes a row (see [splitPastedRow]), where
-    // the one-line field would otherwise keep them all, and the caret ends up behind the paste.
-    fun pasteRows(index: Int, pasted: TextFieldValue) {
-        val end = pasted.selection.max.coerceIn(0, pasted.text.length)
-        val split = splitPastedRow(
-            head = pasted.text.substring(0, end),
-            tail = pasted.text.substring(end),
-            room = (NoteLimits.CHECKLIST_ITEMS - items.size).coerceAtLeast(0),
-        )
-        val dtos = asDtos()
-        val at = dtos.insertionIndexAfter(index).coerceIn(0, items.size)
-        val indent = dtos.newItemIndentAfter(index)
-        val added = split.rows.drop(1).map { EditableItem(newChecklistRowId(), it, false, indent = indent, caret = 0, addedHere = true) }
-        val last = added.lastOrNull() ?: items[index]
-        items[index].value = TextFieldValue(split.rows.first(), TextRange(split.rows.first().length))
-        last.value = TextFieldValue(last.text, TextRange(split.caret))
-        items.addAll(at, added)
-        if (added.isNotEmpty()) focusTargetLocalId = last.localId
-        typingLocalId = null
-    }
-
     // The Text ↔ Checklist switch converts the note: each line of the text an item, each item a
     // line of the text ([checklistFromText], [textFromChecklist]). The side it leaves is emptied,
     // so a note holds one text whichever way it is shown, and nothing hides behind the switch.
@@ -536,9 +274,9 @@ fun EditorScreen(
         if (items.isEmpty()) {
             val first = EditableItem(newChecklistRowId(), "", false, addedHere = true)
             items.add(first)
-            focusTargetLocalId = first.localId
+            checklist.focusTarget = first.localId
         }
-        typingLocalId = null
+        checklist.typing = null
         body = TextFieldValue("")
         type = NoteTypes.CHECKLIST
     }
@@ -546,7 +284,7 @@ fun EditorScreen(
     fun switchToText() {
         val text = textFromChecklist(items.map { it.text })
         items.clear()
-        typingLocalId = null
+        checklist.typing = null
         body = TextFieldValue(text, TextRange(text.length))
         type = NoteTypes.TEXT
     }
@@ -680,7 +418,7 @@ fun EditorScreen(
         if (theirs == base) return
 
         // Trimmed, as a save sends them, so a trailing space being typed isn't taken for a rename.
-        val mine = asDtos().map { it.copy(text = it.text.trim()) }
+        val mine = checklist.asDtos().map { it.copy(text = it.text.trim()) }
         val merged = mergeChecklist(base, mine, theirs)
         val byId = items.associateBy { it.id }
         val next = merged.map { row ->
@@ -1013,12 +751,12 @@ fun EditorScreen(
                 EditorToolbar(
                     canFormat = type == NoteTypes.TEXT,
                     isChecklist = type == NoteTypes.CHECKLIST,
-                    canAddItem = items.size < NoteLimits.CHECKLIST_ITEMS,
+                    canAddItem = !checklist.isFull,
                     hasColor = color != null,
                     recording = recordingSince != null,
                     onAdd = { showAddSheet = true },
                     // Where the list's own "Add item" puts it: last of the unticked rows.
-                    onAddItem = { addItem() },
+                    onAddItem = { checklist.add() },
                     onColor = { showColorSheet = true },
                     onToggleChecklist = {
                         if (type == NoteTypes.TEXT) switchToChecklist() else switchToText()
@@ -1160,293 +898,7 @@ fun EditorScreen(
             }
 
             if (type == NoteTypes.CHECKLIST) {
-                // "Add item" sits between the unchecked rows and the checked ones, as on the web:
-                // a new row lands at the end of the unchecked block, so the button goes right
-                // under it, not below every ticked item.
-                val addItem: @Composable () -> Unit = {
-                    if (canEdit && items.size >= NoteLimits.CHECKLIST_ITEMS) {
-                        Text(
-                            "A checklist holds up to 500 items.",
-                            color = KeepItColors.TextMuted,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        )
-                    } else if (canEdit) {
-                        // The width of the note and the height of a row, on a wash of its own, laid
-                        // out like the rows it adds to: "+" where their checkbox is, the words where
-                        // their text starts. A small grey text button was easy to miss between two
-                        // rows, and grey is what the ticked rows' header below it is.
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                                .heightIn(min = 52.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(KeepItColors.OverlayLift)
-                                .clickable(role = Role.Button) { addItem() },
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
-                                Icon(
-                                    Icons.Filled.Add,
-                                    contentDescription = null,
-                                    tint = KeepItColors.Text,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
-                            Text(
-                                "Add item",
-                                color = KeepItColors.Text,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(start = 16.dp),
-                            )
-                        }
-                    }
-                }
-                // Active rows in home order, then "Add item", then the folded ticked rows. The
-                // sections come from the same rule the web uses: a partial group repeats its
-                // unchecked parent as a greyed heading above the checked children.
-                val dtos = asDtos()
-                val checklistSections = dtos.sections()
-                val activeRows = checklistSections.active
-                val completedRows = checklistSections.completed
-                val tickedCount = completedRows.count { it is ChecklistDisplayRow.Item }
-                // The ticked row offered for the new one being typed, if any (see [suggestFromChecked]).
-                val typingIndex = items.indexOfFirst { it.localId == typingLocalId }
-                val offered = typingIndex.takeIf { it >= 0 && items[it].addedHere }
-                    ?.let { typed ->
-                        suggestFromChecked(
-                            items.map { ChecklistItemDto(text = it.text, isChecked = it.isChecked, indent = it.indent) },
-                            typed,
-                        )
-                    }
-                    ?.let { items[it] }
-                val visibleItems = activeRows.map { it.index } +
-                    if (tickedOpen) completedRows.mapNotNull { (it as? ChecklistDisplayRow.Item)?.index } else emptyList()
-
-                // One real row, used by both sections so their controls and key handling stay
-                // identical. `index` is the home-order index every edit addresses.
-                val renderChecklistRow: @Composable (Int) -> Unit = { index ->
-                    val item = items[index]
-                    // Keyed by the row's stable local id so a row that moves (ticking sinks it to
-                    // the bottom) carries its composable state — and its focus — along with it.
-                    key(item.localId) {
-                        // Focus a freshly added row once it's composed (Enter / Add item).
-                        LaunchedEffect(Unit) {
-                            if (item.localId == focusTargetLocalId) {
-                                runCatching { item.focusRequester.requestFocus() }
-                                focusTargetLocalId = null
-                            }
-                        }
-                        Column {
-                            val dragging = draggingLocalId == item.localId
-                            val targetItem = items.firstOrNull { it.localId == dragTargetLocalId }
-                            val previewIndent = when {
-                                dragging && abs(dragOffset.x) >= indentThresholdPx ->
-                                    if (dragOffset.x > 0) {
-                                        if (canNest && dtos.canIndentAt(index)) 1 else item.indent
-                                    } else {
-                                        if (dtos.canOutdentAt(index)) 0 else item.indent
-                                    }
-                                dragging && targetItem != null -> targetItem.indent.coerceIn(0, 1)
-                                else -> item.indent
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = if (item.indent > 0) 24.dp else 0.dp)
-                                    .zIndex(if (dragging) 1f else 0f)
-                                    .graphicsLayer {
-                                        translationX = if (dragging) (previewIndent - item.indent) * indentStepPx else 0f
-                                        translationY = if (dragging) dragOffset.y else 0f
-                                        shadowElevation = if (dragging) 8f * density.density else 0f
-                                    }
-                                    .onGloballyPositioned { coords ->
-                                        val bounds = coords.boundsInRoot()
-                                        rowBounds[item.localId] = bounds.top..bounds.bottom
-                                    },
-                            ) {
-                                if (canEdit) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .pointerInput(item.localId) {
-                                                detectDragGestures(
-                                                    onDragStart = {
-                                                        draggingLocalId = item.localId
-                                                        dragOffset = Offset.Zero
-                                                        dragTargetLocalId = null
-                                                        val bounds = rowBounds[item.localId]
-                                                        dragStartCenterY = bounds
-                                                            ?.let { (it.start + it.endInclusive) / 2f }
-                                                            ?: 0f
-                                                    },
-                                                    onDrag = { change, amount ->
-                                                        change.consume()
-                                                        dragOffset += amount
-                                                        val pointerY = dragStartCenterY + dragOffset.y
-                                                        val checked = items
-                                                            .firstOrNull { it.localId == draggingLocalId }
-                                                            ?.isChecked
-                                                        dragTargetLocalId = items.firstOrNull { other ->
-                                                            other.localId != draggingLocalId &&
-                                                                other.isChecked == checked &&
-                                                                rowBounds[other.localId]
-                                                                    ?.contains(pointerY) == true
-                                                        }?.localId
-                                                    },
-                                                    onDragEnd = { finishDrag() },
-                                                    onDragCancel = {
-                                                        draggingLocalId = null
-                                                        dragOffset = Offset.Zero
-                                                        dragTargetLocalId = null
-                                                    },
-                                                )
-                                            },
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.DragHandle,
-                                            contentDescription = "Drag to reorder",
-                                            tint = KeepItColors.TextFaint,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
-                                Checkbox(
-                                    checked = item.isChecked,
-                                    onCheckedChange = { if (canEdit) toggleItem(index, it) },
-                                    enabled = canEdit,
-                                    // The box sits on the note's colour, where BorderStrong
-                                    // is at most 1.7:1: BorderControl is the outline that
-                                    // shows on all of them. A viewer's boxes are disabled
-                                    // and drawn the same, as the web draws them: Material's
-                                    // faded default is under 3:1 on most note colours.
-                                    colors = CheckboxDefaults.colors(
-                                        checkedColor = KeepItColors.Accent,
-                                        checkmarkColor = Color.Black,
-                                        uncheckedColor = KeepItColors.BorderControl,
-                                        disabledCheckedColor = KeepItColors.Accent,
-                                        disabledUncheckedColor = KeepItColors.BorderControl,
-                                    ),
-                                )
-                                TextField(
-                                    value = item.value,
-                                    onValueChange = {
-                                        if (it.text.any { c -> c == '\n' || c == '\r' }) {
-                                            pasteRows(index, it)
-                                        } else {
-                                            // A moved caret is no typing: only a changed
-                                            // text offers.
-                                            if (it.text != item.text) typingLocalId = item.localId
-                                            item.value = it.capped(NoteLimits.CHECKLIST_ITEM_TEXT)
-                                        }
-                                    },
-                                    placeholder = { Text("List item", color = KeepItColors.TextFaint) },
-                                    readOnly = !canEdit,
-                                    singleLine = true,
-                                    colors = transparentFieldColors(),
-                                    textStyle = androidx.compose.ui.text.TextStyle(
-                                        fontSize = noteSp(14),
-                                        color = if (item.isChecked) KeepItColors.TextFaint else KeepItColors.Text,
-                                    ),
-                                    // Enter adds a new item right below and moves the cursor there.
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                                    keyboardActions = KeyboardActions(onNext = { insertItemAfter(index) }),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .focusRequester(item.focusRequester)
-                                        .onFocusChanged {
-                                            val left = item.isFocused && !it.isFocused
-                                            item.isFocused = it.isFocused
-                                            if (!it.isFocused && typingLocalId == item.localId) typingLocalId = null
-                                            // Leaving a long row scrolls it back to its first word.
-                                            // Only on leaving: a pasted row is composed unfocused
-                                            // with its caret already placed for the focus to come.
-                                            if (left && item.value.selection != TextRange.Zero) {
-                                                item.value = item.value.copy(selection = TextRange.Zero)
-                                            }
-                                        }
-                                        // The tap that enters a row puts the caret behind its text,
-                                        // ready to extend it, wherever the finger landed. The field
-                                        // places its own caret in the Main pass, so this waits for
-                                        // Final. A tap in the row being edited still aims the caret,
-                                        // and a word selected by a long press stays selected.
-                                        .pointerInput(item.localId, canEdit) {
-                                            if (!canEdit) return@pointerInput
-                                            awaitEachGesture {
-                                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                                val wasFocused = item.isFocused
-                                                do {
-                                                    val event = awaitPointerEvent(PointerEventPass.Final)
-                                                } while (event.changes.any { it.pressed })
-                                                if (!wasFocused && item.isFocused && item.value.selection.collapsed) {
-                                                    item.value = item.value.copy(selection = TextRange(item.text.length))
-                                                }
-                                            }
-                                        }
-                                        .onPreviewKeyEvent { event ->
-                                            if (!canEdit || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                            when (event.key) {
-                                                Key.Tab -> {
-                                                    val level = if (event.nativeKeyEvent.isShiftPressed) 0 else 1
-                                                    if (indentItem(index, level)) true else false
-                                                }
-                                                Key.DirectionUp, Key.DirectionDown -> {
-                                                    val at = visibleItems.indexOf(index)
-                                                    val next = visibleItems.getOrNull(
-                                                        at + if (event.key == Key.DirectionUp) -1 else 1,
-                                                    )
-                                                    if (next != null) items[next].focusRequester.requestFocus()
-                                                    // At the first/last row, keep the caret here rather than
-                                                    // sending it to the start/end of this line.
-                                                    true
-                                                }
-                                                else -> false
-                                            }
-                                        },
-                                )
-                                if (canEdit) {
-                                    IconButton(onClick = { removeItem(index) }) {
-                                        Icon(
-                                            Icons.Filled.Clear,
-                                            contentDescription = "Remove item",
-                                            tint = KeepItColors.TextFaint,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                }
-                            }
-                            if (offered != null && index == typingIndex) {
-                                TickedOffer(offered.text, onTake = { takeOffer(item, offered) })
-                            }
-                        }
-                    }
-                }
-
-                activeRows.forEach { renderChecklistRow(it.index) }
-                key("add-item") { addItem() }
-                if (tickedCount > 0) {
-                    key("ticked-header") {
-                        TickedHeader(count = tickedCount, open = tickedOpen) { tickedOpen = !tickedOpen }
-                    }
-                    AnimatedVisibility(
-                        visible = tickedOpen,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut(),
-                    ) {
-                        Column {
-                            completedRows.forEach { row ->
-                                when (row) {
-                                    is ChecklistDisplayRow.Heading -> ChecklistHeading(row.text, showHandle = canEdit)
-                                    is ChecklistDisplayRow.Item -> renderChecklistRow(row.index)
-                                }
-                            }
-                        }
-                    }
-                }
+                ChecklistEditor(checklist, canEdit = canEdit, liftedColor = swatch.bg)
             } else if (!canEdit) {
                 // Viewers get the rendered note, not raw Markdown in a disabled field.
                 MarkdownText(
@@ -1605,114 +1057,6 @@ fun EditorScreen(
 }
 
 /**
- * The greyed, non-interactive copy of a partially completed parent shown in the ticked section
- * above its checked children. It is presentation only: no box to toggle, no field, not focusable.
- */
-@Composable
-private fun ChecklistHeading(text: String, showHandle: Boolean) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp),
-    ) {
-        if (showHandle) Box(modifier = Modifier.size(32.dp))
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(16.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(KeepItColors.BorderControl.copy(alpha = 0.45f)),
-            )
-        }
-        Text(
-            text = text,
-            color = KeepItColors.TextFaint,
-            fontSize = noteSp(14),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 16.dp),
-        )
-    }
-}
-
-/**
- * The header the ticked rows fold away under, as in Google Keep: a chevron and how many there are,
- * aligned like the rows (the chevron where their checkbox is). A tap opens or closes them; TalkBack
- * reads the count with "expanded" or "collapsed".
- */
-@Composable
-private fun TickedHeader(count: Int, open: Boolean, onToggle: () -> Unit) {
-    val turn by animateFloatAsState(if (open) 0f else -90f, label = "ticked chevron")
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClick = onToggle)
-            .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
-    ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
-            Icon(
-                Icons.Filled.ExpandMore,
-                contentDescription = null,
-                tint = KeepItColors.TextMuted,
-                modifier = Modifier.size(24.dp).rotate(turn),
-            )
-        }
-        Text(
-            text = if (count == 1) "1 ticked item" else "$count ticked items",
-            color = KeepItColors.TextMuted,
-            fontSize = 14.sp,
-            modifier = Modifier.padding(start = 16.dp),
-        )
-    }
-}
-
-/**
- * The ticked row offered under the new one being typed (see [suggestFromChecked]); a tap takes it.
- * It never takes focus, so the row being typed keeps it and the keyboard stays up: with a mouse or
- * a hardware keyboard a press would otherwise move focus, which ends the offer before the click
- * lands. It is brought into
- * view as it appears: the row being typed is often the last one above the keyboard, and an offer
- * under the keyboard is none.
- */
-@Composable
-private fun TickedOffer(text: String, onTake: () -> Unit) {
-    val requester = remember { BringIntoViewRequester() }
-    LaunchedEffect(Unit) {
-        withFrameNanos { } // laid out first, or there is nothing to bring into view
-        requester.bringIntoView()
-    }
-    androidx.compose.material3.TextButton(
-        onClick = onTake,
-        // In line with the row's text: past the checkbox's 48dp, then the field's own 16dp.
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        modifier = Modifier
-            .padding(start = 48.dp)
-            .focusProperties { canFocus = false }
-            .bringIntoViewRequester(requester),
-    ) {
-        Icon(
-            Icons.Filled.Replay,
-            contentDescription = null,
-            tint = KeepItColors.TextMuted,
-            modifier = Modifier.size(16.dp),
-        )
-        Text(
-            "  $text",
-            color = KeepItColors.TextMuted,
-            fontSize = 13.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Text(" · from ticked", color = KeepItColors.TextFaint, fontSize = 13.sp, maxLines = 1)
-    }
-}
-
-/**
  * A cheap fingerprint of everything the editor persists, so the autosave effect only fires on a real
  * content change (not on every recomposition). Includes each checklist item's id, checked state, and
  * text so toggling a box or editing a row counts as an edit.
@@ -1756,7 +1100,7 @@ private fun transparentFieldColors() = TextFieldDefaults.colors(
  * This value with its text cut to [max] (see [NoteLimits.cut]) and the cursor kept inside it — what
  * a paste past the limit leaves behind, rather than a note the server would refuse.
  */
-private fun TextFieldValue.capped(max: Int): TextFieldValue {
+internal fun TextFieldValue.capped(max: Int): TextFieldValue {
     if (text.length <= max) return this
     val cut = NoteLimits.cut(text, max)
     return TextFieldValue(

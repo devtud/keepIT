@@ -1,0 +1,168 @@
+package org.hyperstarit.keepitapp.data
+
+import kotlin.random.Random
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Dragging a checklist row: where it lands, at which level, and what the list is afterwards. */
+class ChecklistDragTest {
+
+    /** One row per word: `A`, `-b` a sub-item, a trailing `*` ticked. */
+    private fun list(spec: String) = spec.split(" ").mapIndexed { order, word ->
+        ChecklistItemDto(
+            id = word.trim('-', '*'),
+            text = word.trim('-', '*'),
+            isChecked = word.endsWith("*"),
+            indent = if (word.startsWith("-")) 1 else 0,
+            order = order,
+        )
+    }
+
+    private fun List<ChecklistItemDto>.spec() =
+        joinToString(" ") { (if (it.indent == 1) "-" else "") + it.text + (if (it.isChecked) "*" else "") }
+
+    private fun List<ChecklistItemDto>.placedAs(placed: List<PlacedRow>) =
+        placed.map { this[it.from].copy(indent = it.indent) }
+
+    /** Drags [row] to [slot] (where it is when null) with a push sideways, and lets go. */
+    private fun drag(spec: String, row: String, slot: Int? = null, push: Int = 0, canNest: Boolean = true): String {
+        val rows = list(spec)
+        val index = rows.indexOfFirst { it.text == row }
+        val at = slot ?: rows.draggedAmong(index).count { it < index }
+        return rows.placedAs(rows.withRowDropped(index, rows.dropAt(index, at, push, canNest))).spec()
+    }
+
+    @Test
+    fun `a push to the right nests the row under the one above`() {
+        assertEquals("A -B C", drag("A B C", "B", push = 1))
+        assertEquals("A -b -C", drag("A -b C", "C", push = 1))
+    }
+
+    @Test
+    fun `one level only, and never the first row`() {
+        assertEquals("A -b C", drag("A -b C", "b", push = 1))
+        assertEquals("A B C", drag("A B C", "A", push = 1))
+    }
+
+    @Test
+    fun `a parent pushed to the right has its sub-items beside it`() {
+        assertEquals("A -B -c -d E", drag("A B -c -d E", "B", push = 1))
+    }
+
+    @Test
+    fun `a push to the left takes a sub-item out, and does nothing to other rows`() {
+        assertEquals("A B C", drag("A -B C", "B", push = -1))
+        assertEquals("A B C", drag("A B C", "B", push = -1))
+        // In the middle of a group the rest of it follows, as the rows then stand.
+        assertEquals("A -b C -d", drag("A -b -C -d", "C", push = -1))
+    }
+
+    @Test
+    fun `nothing new is nested when the server would not keep it`() {
+        assertEquals("A B C", drag("A B C", "B", push = 1, canNest = false))
+        assertEquals("A C -b", drag("A -b C", "b", slot = 2, canNest = false))
+    }
+
+    @Test
+    fun `a row moves to where it is let go, and its group with it`() {
+        assertEquals("B C A", drag("A B C", "A", slot = 2))
+        assertEquals("C A B", drag("A B C", "C", slot = 0))
+        assertEquals("D A -b -c", drag("A -b -c D", "A", slot = 1))
+        assertEquals("A B C", drag("A B C", "B"))
+    }
+
+    @Test
+    fun `a row let go among sub-items joins them, and one let go below them stays out`() {
+        assertEquals("A -C -b", drag("A -b C", "C", slot = 1))
+        assertEquals("A -b D C", drag("A -b C D", "D", slot = 2))
+    }
+
+    @Test
+    fun `a sub-item moved elsewhere stays one, except in first place`() {
+        assertEquals("A C -b", drag("A -b C", "b", slot = 2))
+        assertEquals("b A C", drag("A -b C", "b", slot = 0))
+    }
+
+    @Test
+    fun `ticked rows in between keep their parent`() {
+        // P's ticked sub-item is not on show, but X must not come between the two.
+        assertEquals("P -c* X Q", drag("P -c* Q X", "X", slot = 1))
+        // Nested under the row above it, not under the ticked one that stands between them.
+        assertEquals("W -X Y*", drag("W Y* X", "X", push = 1))
+    }
+
+    @Test
+    fun `ticked rows are dragged among themselves`() {
+        assertEquals("P -b* -a* X*", drag("P -a* -b* X*", "a", slot = 1))
+        // Up past a ticked sub-item is under its greyed heading, so into that group.
+        assertEquals("P -X* -a* Q", drag("P -a* Q X*", "X", slot = 0))
+    }
+
+    @Test
+    fun `a row gives way when the dragged one is past its middle`() {
+        // Rows of 40 with the dragged one second, so the others' middles are at 20, 100 and 140.
+        val middles = listOf(20f, 100f, 140f)
+        fun slotAfter(moved: Float) = dragSlot(1, 40f + moved, 80f + moved, middles)
+
+        assertEquals(1, slotAfter(0f))
+        assertEquals(1, slotAfter(19f))
+        assertEquals(2, slotAfter(21f))
+        assertEquals(3, slotAfter(500f))
+        assertEquals(1, slotAfter(-19f))
+        assertEquals(0, slotAfter(-21f))
+        assertEquals(0, slotAfter(-500f))
+    }
+
+    /** What the drag showed is what the list is once let go, whatever the list and the drag. */
+    @Test
+    fun `the list after a drop is the one the drag showed`() {
+        val random = Random(1)
+        repeat(20_000) { round ->
+            val rows = List(random.nextInt(1, 9)) { at ->
+                ChecklistItemDto(
+                    id = "i$at",
+                    text = "r$at",
+                    isChecked = random.nextInt(3) == 0,
+                    indent = random.nextInt(2),
+                    order = at,
+                )
+            }.normalizedIndents()
+            val index = random.nextInt(rows.size)
+            val among = rows.draggedAmong(index)
+            val slot = random.nextInt(among.size + 1)
+            val drop = rows.dropAt(index, slot, random.nextInt(-1, 2), canNest = true)
+            val next = rows.placedAs(rows.withRowDropped(index, drop))
+            val told = "round $round: ${rows.spec()} | r$index to $drop | ${next.spec()}"
+
+            assertEquals(told, rows.map { it.id }.toSet(), next.map { it.id }.toSet())
+            assertEquals(told, rows.size, next.size)
+            assertEquals(told, next, next.normalizedIndents())
+
+            val moving = rows.draggedWith(index).map { rows[it].id }
+            val rest = among.map { rows[it].id }
+            val shown = next.filter { it.isChecked == rows[index].isChecked }.map { it.id }
+            assertEquals(told, rest.take(slot) + moving + rest.drop(slot), shown)
+            assertEquals(told, drop.indent, next.first { it.id == rows[index].id }.indent)
+
+            // The half that isn't on show keeps its levels and its order.
+            fun hidden(list: List<ChecklistItemDto>) = list.filter { it.isChecked != rows[index].isChecked }
+            val group = (index until rows.insertionIndexAfter(index)).map { rows[it].id }
+            assertEquals(
+                told,
+                hidden(rows).filter { it.id !in group }.map { it.id to it.indent },
+                hidden(next).filter { it.id !in group }.map { it.id to it.indent },
+            )
+        }
+    }
+
+    @Test
+    fun `Enter is one line break at the caret, a paste is anything else`() {
+        assertTrue(isEnterTyped("Milk", "Milk\n", 5))
+        assertTrue(isEnterTyped("Milk", "Mi\nlk", 3))
+        assertFalse(isEnterTyped("Milk", "Milk\nEggs", 9))
+        assertFalse(isEnterTyped("Milk", "Milks", 5))
+        assertFalse(isEnterTyped("", "a\n", 2))
+    }
+}

@@ -1101,7 +1101,7 @@ Both ways of refreshing it run with **no UI in the process**, which shapes them:
 **Screens** (`ui/`): login/register (with server URL + forgot-password, or standalone), notes grid
 (staggered, with sync-status strip and pending-changes count, and the inbox bell with its unread
 count), editor (Markdown styled live as it
-is typed, checklist editing, color, share sheet, reminder dialog),
+is typed, checklist editing in `ChecklistEditor.kt`, color, share sheet, reminder dialog),
 notifications inbox, settings (theme, notification + exact-alarm permissions, display name,
 change password, about/version — a theme for this device only and no accent, see below).
 
@@ -1325,8 +1325,12 @@ A note is one of several **types**, and any note can carry a background color an
    `web/src/features/notes/checklistSuggest.json`); taking it makes the new row that item, unticked
    and with its id, where it was being typed, so a list used week after week holds each item once.
    A row can be indented one level under the top-level row above it, by dragging
-   the editor's handle horizontally. A vertical drop takes the target's level too, so a row can leave
-   an indent without a separate outdent gesture. Indenting a parent that already has sub-items brings
+   the editor's handle horizontally. On the web a vertical drop takes the target's level too, so a row
+   can leave an indent without a separate outdent gesture. In the app the two directions are one
+   gesture: a row keeps its level wherever it goes, unless it is pushed to the side or let go between
+   the sub-items of a group, which it then joins. The other rows make room while it is dragged, and
+   the list itself changes only when it is let go, so nothing halfway is saved or merged; what is
+   shown and what comes of it are one rule (`data/ChecklistDrag.kt`, `ChecklistDragTest`). Indenting a parent that already has sub-items brings
    the whole block under the previous top-level row: its children are already one level down, so they
    become siblings of the parent rather than a second nesting level. A parent with sub-items is checked
    when all of them are; its box checks or clears the whole group, while a child only changes itself
