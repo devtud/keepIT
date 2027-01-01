@@ -1723,6 +1723,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/sso-exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SsoExchangeRequestDto"];
+                    "text/json": components["schemas"]["SsoExchangeRequestDto"];
+                    "application/*+json": components["schemas"]["SsoExchangeRequestDto"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["AuthResponseDto"];
+                        "application/json": components["schemas"]["AuthResponseDto"];
+                        "text/json": components["schemas"]["AuthResponseDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/refresh": {
         parameters: {
             query?: never;
@@ -2353,6 +2396,10 @@ export interface components {
         };
         ShareResponseDto: {
             accept: boolean;
+        };
+        SsoExchangeRequestDto: {
+            code: string;
+            verifier: string;
         };
         TestEmailResultDto: {
             smtpConfigured: boolean;

@@ -1,9 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Web;
+using keepITCore.Auth.Oidc;
 using keepITCore.Tests.TestHost;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.IdentityModel.Tokens;
 
 namespace keepITCore.Tests;
 
@@ -19,17 +23,21 @@ public sealed class OidcTests
         AllowAutoRedirect = false,
     });
 
+    private const string Verifier = "a-secret-only-the-app-has-0123456789-abcdefg";
+
+    private static readonly string Challenge = Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(Verifier)));
+
     /// <summary>Goes to the provider and back, and returns where the browser ends up.</summary>
-    private static async Task<string> SignInAsync(HttpClient browser, FakeOidcProvider provider)
+    private static async Task<string> SignInAsync(HttpClient browser, FakeOidcProvider provider, string? challenge = null)
     {
-        var start = await browser.GetAsync("/api/auth/oidc/login");
+        var start = await browser.GetAsync("/api/auth/oidc/login" + (challenge is null ? "" : $"?challenge={challenge}"));
         Assert.Equal(HttpStatusCode.Redirect, start.StatusCode);
         var query = HttpUtility.ParseQueryString(start.Headers.Location!.Query);
         provider.Nonce = query["nonce"];
 
         var back = await browser.GetAsync($"/api/auth/oidc/callback?code=abc&state={Uri.EscapeDataString(query["state"]!)}");
         Assert.Equal(HttpStatusCode.Redirect, back.StatusCode);
-        return back.Headers.Location!.ToString();
+        return back.Headers.Location!.OriginalString;
     }
 
     /// <summary>The user of the browser's session, as the web app restores it on a page load.</summary>
@@ -48,7 +56,7 @@ public sealed class OidcTests
 
         var start = await Browser(api).GetAsync("/api/auth/oidc/login");
 
-        Assert.StartsWith(FakeOidcProvider.Issuer + "/authorize?", start.Headers.Location!.ToString());
+        Assert.StartsWith(FakeOidcProvider.Issuer + "/authorize?", start.Headers.Location!.OriginalString);
         var query = HttpUtility.ParseQueryString(start.Headers.Location.Query);
         Assert.Equal("https://notes.test/api/auth/oidc/callback", query["redirect_uri"]);
         Assert.Equal("S256", query["code_challenge_method"]);
@@ -77,6 +85,114 @@ public sealed class OidcTests
         var other = Browser(api);
         Assert.Equal("https://notes.test/", await SignInAsync(other, provider));
         Assert.Equal(user.GetProperty("id").GetString(), (await UserAsync(other)).GetProperty("id").GetString());
+    }
+
+    /// <summary>A sign-in the app started, up to the code in the link that opens it again.</summary>
+    private static async Task<string> AppCodeAsync(KeepItApiFactory api, FakeOidcProvider provider)
+    {
+        var link = new Uri(await SignInAsync(Browser(api), provider, Challenge));
+        Assert.Equal("keepit://sso", link.GetLeftPart(UriPartial.Path).TrimEnd('/'));
+        return HttpUtility.ParseQueryString(link.Query)["code"]!;
+    }
+
+    private static Task<HttpResponseMessage> ExchangeAsync(HttpClient app, string code, string verifier) =>
+        app.PostAsJsonAsync("/api/auth/sso-exchange", new { code, verifier });
+
+    [Fact]
+    public async Task The_app_trades_its_code_for_a_session_once()
+    {
+        using var provider = new FakeOidcProvider();
+        await using var api = provider.Host(("Auth:PasswordLogin", "false"));
+        var code = await AppCodeAsync(api, provider);
+        var app = Browser(api);
+
+        var session = await ExchangeAsync(app, code, Verifier);
+
+        session.EnsureSuccessStatusCode();
+        var body = await session.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.NotEmpty(body.GetProperty("accessToken").GetString()!);
+        Assert.Equal("ada@example.com", body.GetProperty("user").GetProperty("email").GetString());
+        // The refresh cookie came with it, so the app stays signed in.
+        Assert.Equal("ada@example.com", (await UserAsync(app)).GetProperty("email").GetString());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await ExchangeAsync(Browser(api), code, Verifier)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_sign_in_for_the_app_leaves_the_browser_signed_out()
+    {
+        using var provider = new FakeOidcProvider();
+        await using var api = provider.Host();
+        var browser = Browser(api);
+
+        await SignInAsync(browser, provider, Challenge);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.PostAsync("/api/auth/refresh", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Another_app_that_caught_the_link_gets_nothing_and_spends_the_code()
+    {
+        using var provider = new FakeOidcProvider();
+        await using var api = provider.Host();
+        var code = await AppCodeAsync(api, provider);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await ExchangeAsync(Browser(api), code, new string('x', 43))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ExchangeAsync(Browser(api), code, Verifier)).StatusCode);
+    }
+
+    [Fact]
+    public void A_code_lasts_a_minute()
+    {
+        var clock = new Clock();
+        var codes = new AppSignInCodes(clock);
+        var user = Guid.NewGuid();
+        var early = codes.Issue(user, Challenge);
+        var late = codes.Issue(user, Challenge);
+
+        clock.Now += TimeSpan.FromSeconds(59);
+        Assert.Equal(user, codes.Redeem(early, Verifier));
+        clock.Now += TimeSpan.FromSeconds(1);
+        Assert.Null(codes.Redeem(late, Verifier));
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public async Task What_goes_wrong_is_told_to_the_app_when_it_started_the_sign_in()
+    {
+        using var provider = new FakeOidcProvider { Email = null };
+        await using var api = provider.Host();
+        Assert.Equal("keepit://sso?error=no_email", await SignInAsync(Browser(api), provider, Challenge));
+
+        // Refused by the provider itself, as Authelia does for someone its policy keeps out.
+        var browser = Browser(api);
+        var start = await browser.GetAsync($"/api/auth/oidc/login?challenge={Challenge}");
+        var state = HttpUtility.ParseQueryString(start.Headers.Location!.Query)["state"]!;
+        var back = await browser.GetAsync($"/api/auth/oidc/callback?error=access_denied&state={Uri.EscapeDataString(state)}");
+        Assert.Equal("keepit://sso?error=denied", back.Headers.Location!.OriginalString);
+
+        using var down = new FakeOidcProvider { Down = true };
+        await using var other = down.Host();
+        var unreachable = await Browser(other).GetAsync($"/api/auth/oidc/login?challenge={Challenge}");
+        Assert.Equal("keepit://sso?error=unavailable", unreachable.Headers.Location!.OriginalString);
+    }
+
+    [Theory]
+    [InlineData("short")]
+    [InlineData("a+b/c=0123456789012345678901234567890123456")]
+    public async Task A_challenge_that_is_no_hash_is_refused(string challenge)
+    {
+        using var provider = new FakeOidcProvider();
+        await using var api = provider.Host();
+
+        var start = await Browser(api).GetAsync($"/api/auth/oidc/login?challenge={Uri.EscapeDataString(challenge)}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, start.StatusCode);
     }
 
     [Fact]
@@ -122,7 +238,7 @@ public sealed class OidcTests
 
         var back = await victim.GetAsync($"/api/auth/oidc/callback?code=abc&state={Uri.EscapeDataString(state)}");
 
-        Assert.Equal("https://notes.test/login?sso=failed", back.Headers.Location!.ToString());
+        Assert.Equal("https://notes.test/login?sso=failed", back.Headers.Location!.OriginalString);
         Assert.Equal(HttpStatusCode.Unauthorized, (await victim.PostAsync("/api/auth/refresh", null)).StatusCode);
     }
 
@@ -138,7 +254,7 @@ public sealed class OidcTests
 
         var back = await browser.GetAsync($"/api/auth/oidc/callback?code=abc&state={Uri.EscapeDataString(state)}");
 
-        Assert.Equal("https://notes.test/login?sso=failed", back.Headers.Location!.ToString());
+        Assert.Equal("https://notes.test/login?sso=failed", back.Headers.Location!.OriginalString);
     }
 
     [Fact]
@@ -149,7 +265,7 @@ public sealed class OidcTests
 
         var start = await Browser(api).GetAsync("/api/auth/oidc/login");
 
-        Assert.Equal("https://notes.test/login?sso=unavailable", start.Headers.Location!.ToString());
+        Assert.Equal("https://notes.test/login?sso=unavailable", start.Headers.Location!.OriginalString);
     }
 
     [Fact]
@@ -183,6 +299,7 @@ public sealed class OidcTests
         var browser = Browser(api);
 
         Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/api/auth/oidc/login")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await ExchangeAsync(browser, "code", Verifier)).StatusCode);
         var meta = await browser.GetFromJsonAsync<JsonElement>("/api/meta");
         Assert.True(meta.GetProperty("passwordLogin").GetBoolean());
         Assert.True(meta.GetProperty("registration").GetBoolean());

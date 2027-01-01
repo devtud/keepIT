@@ -17,22 +17,37 @@ namespace keepITCore.Auth.Oidc;
 public class OidcController(OidcOptions options, IConfiguration configuration, ILogger<OidcController> logger) : ControllerBase
 {
     /// <summary>Sends the browser to the provider; 404 when single sign-on isn't set up.</summary>
+    /// <param name="challenge">
+    /// Set by the Android app, which opens this page in the browser: the SHA-256 hash, in unpadded
+    /// base64url, of a secret it keeps (PKCE's S256). The sign-in then ends at
+    /// <see cref="OidcAuthentication.AppLink"/> with a code for <c>POST /api/auth/sso-exchange</c>.
+    /// </param>
     [HttpGet("login")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
-    public async Task<IActionResult> Login()
+    public async Task<IActionResult> Login([FromQuery] string? challenge = null)
     {
         if (!options.Enabled) return NotFound();
+
+        var properties = new AuthenticationProperties();
+        if (challenge is not null)
+        {
+            if (!AppSignInCodes.IsChallenge(challenge))
+                return BadRequest(new { error = "The challenge must be a SHA-256 hash in unpadded base64url." });
+            properties.Items[OidcAuthentication.AppChallengeKey] = challenge;
+        }
+
         try
         {
-            await HttpContext.ChallengeAsync(OidcAuthentication.Scheme);
+            await HttpContext.ChallengeAsync(OidcAuthentication.Scheme, properties);
             return new EmptyResult();
         }
         catch (Exception ex) when (!Response.HasStarted && ex is InvalidOperationException or HttpRequestException or IOException)
         {
             // The first sign-in reads the provider's discovery document, and this is it failing.
             logger.LogError(ex, "Single sign-on can't start: the provider at {Authority} didn't answer.", options.Authority);
-            return Redirect(OidcAuthentication.ErrorUrl(PublicBaseUrl.Read(configuration)!, OidcErrors.Unavailable));
+            return Redirect(OidcAuthentication.ErrorUrl(
+                PublicBaseUrl.Read(configuration)!, OidcErrors.Unavailable, properties));
         }
     }
 }

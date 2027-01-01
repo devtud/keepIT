@@ -341,6 +341,29 @@ public class AuthController : ControllerBase
     }
 
     /// <summary>
+    /// Ends a single sign-on the Android app started: trades the code its link came back with, and
+    /// the secret only the app has, for the session a password sign-in gives. See
+    /// <see cref="AppSignInCodes"/>.
+    /// </summary>
+    /// <param name="dto">The code and the verifier.</param>
+    /// <param name="services">The request's services; the codes exist only with single sign-on set up.</param>
+    /// <returns>200 with the auth payload, 400 if the code is wrong, used or expired, or 404 without single sign-on.</returns>
+    [HttpPost("sso-exchange")]
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
+    public async Task<ActionResult<AuthResponseDto>> SsoExchange(SsoExchangeRequestDto dto, [FromServices] IServiceProvider services)
+    {
+        if (services.GetService<AppSignInCodes>() is not { } codes) return NotFound();
+
+        var user = codes.Redeem(dto.Code, dto.Verifier) is { } userId
+            ? await _userManager.FindByIdAsync(userId.ToString())
+            : null;
+        if (user is null) return BadRequest(new { error = "This sign-in has expired. Please try again." });
+
+        return await IssueTokensAsync(user);
+    }
+
+    /// <summary>
     /// Rotate the refresh cookie and mint a fresh access token. No access token required.
     /// <para><b>Reuse detection:</b> presenting a rotated token whose replacement is already in use
     /// is the signature of a stolen cookie being replayed (the legitimate client holds the newer

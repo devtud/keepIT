@@ -8,7 +8,8 @@ app. Earlier versions are on the [releases page](https://github.com/Richy1989/ke
 ### ✨ New Features
 
 - Single sign-on — sign in on the web through an OpenID Connect provider (Authelia, Authentik,
-  Keycloak, …), with or without passwords beside it.
+  Keycloak, …), with or without passwords beside it. The server is ready for the Android app to do
+  the same.
 
 ### 📦 Deployment & Docs
 
