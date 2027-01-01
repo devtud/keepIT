@@ -172,14 +172,14 @@ private fun renderBlock(node: Node, p: KeepItPalette): AnnotatedString? = when (
     else -> renderBlocks(node, p).takeIf { it.isNotEmpty() }
 }
 
-internal fun headingStyle(level: Int) = SpanStyle(
-    fontWeight = FontWeight.SemiBold,
-    fontSize = when (level) {
-        1 -> 1.3.em
-        2 -> 1.15.em
-        else -> 1.05.em
-    },
-)
+internal fun headingStyle(level: Int) = SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = headingScale(level).em)
+
+/** How much larger than the text a heading is. */
+internal fun headingScale(level: Int): Float = when (level) {
+    1 -> 1.3f
+    2 -> 1.15f
+    else -> 1.05f
+}
 
 private fun renderList(list: ListBlock, p: KeepItPalette): AnnotatedString = buildAnnotatedString {
     val ordered = list as? OrderedList

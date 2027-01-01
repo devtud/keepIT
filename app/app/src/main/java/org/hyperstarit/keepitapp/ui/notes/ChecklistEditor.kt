@@ -100,6 +100,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlin.math.abs
@@ -126,6 +127,7 @@ import org.hyperstarit.keepitapp.data.suggestFromChecked
 import org.hyperstarit.keepitapp.data.withCheckedAt
 import org.hyperstarit.keepitapp.data.withIndentAt
 import org.hyperstarit.keepitapp.data.withRowDropped
+import org.hyperstarit.keepitapp.ui.markdown.BODY_LINE_HEIGHT
 import org.hyperstarit.keepitapp.ui.theme.KeepItColors
 import org.hyperstarit.keepitapp.ui.theme.noteSp
 
@@ -141,8 +143,14 @@ private val ROW_HEIGHT = 40.dp
 /** The drag handle's width; rows without one (a viewer's) start with the checkbox. */
 private val HANDLE_WIDTH = 32.dp
 
-/** Between the checkbox and the text. */
-private val TEXT_INSET = 8.dp
+/** Between the checkbox's 40 dp and the text, which leaves 16 dp from the box itself. */
+private val TEXT_INSET = 5.dp
+
+/**
+ * How far above the baseline text looks to have its middle, as a part of its size: between the
+ * middle of a capital (0.36) and that of a small letter (0.26).
+ */
+private const val LOOKS_CENTRED_AT = 0.31f
 
 /**
  * A checklist row being edited. `id` is kept so the server reconciles instead of recreating;
@@ -652,9 +660,15 @@ private fun ChecklistRow(
         }
     }
 
-    val lineHeight = noteSp(20)
-    val rowHeight: Dp = with(LocalDensity.current) { maxOf(ROW_HEIGHT, lineHeight.toDp() + 12.dp) }
-    val textPadding: Dp = with(LocalDensity.current) { (rowHeight - lineHeight.toDp()) / 2 }
+    val fontSize = noteSp(14)
+    val metrics = rememberLineMetrics(fontSize)
+    val textSize: Dp = with(LocalDensity.current) { fontSize.toDp() }
+    val lineHeight = textSize * BODY_LINE_HEIGHT
+    val rowHeight = maxOf(ROW_HEIGHT, lineHeight + 12.dp)
+    val textPadding = (rowHeight - lineHeight) / 2
+    // The middle of the line is that of the font's ascent and descent, which is higher than where the
+    // letters look to have theirs: without this they sit low beside the checkbox.
+    val raise = textSize * ((metrics.ascent - metrics.descent) / 2 - LOOKS_CENTRED_AT)
 
     Column(
         modifier = Modifier
@@ -734,14 +748,19 @@ private fun ChecklistRow(
                     visible = visible,
                     canEdit = canEdit,
                     style = TextStyle(
-                        fontSize = noteSp(14),
-                        lineHeight = lineHeight,
+                        fontSize = fontSize,
+                        lineHeight = BODY_LINE_HEIGHT.em,
                         // The whole line height, also above the first line and below the last, so
                         // that one line of text is exactly level with the controls.
                         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
                         color = if (item.isChecked) KeepItColors.TextFaint else KeepItColors.Text,
                     ),
-                    padding = PaddingValues(horizontal = TEXT_INSET, vertical = textPadding),
+                    padding = PaddingValues(
+                        start = TEXT_INSET,
+                        end = TEXT_INSET,
+                        top = (textPadding - raise).coerceAtLeast(0.dp),
+                        bottom = (textPadding + raise).coerceAtLeast(0.dp),
+                    ),
                     modifier = Modifier.weight(1f),
                 )
                 if (canEdit) {

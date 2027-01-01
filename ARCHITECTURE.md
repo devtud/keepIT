@@ -1324,8 +1324,11 @@ A note is one of several **types**, and any note can carry a background color an
      (`MarkdownVisualTransformation`: same characters, dimmed syntax), where the web has a
      preview toggle. Space is part of that styling, never characters: a nested item's leading spaces
      are drawn wider, and the line break at the end of a line of text is drawn lower, which makes the
-     line taller and leaves a gap below it. `BodyField` draws its own cursor so that it doesn't
-     reach into that gap.
+     line taller and leaves a gap below it. `BodyField` draws its own cursor and selection, as tall as
+     the text, so that they don't reach into that gap; the handles stay the field's own, and hang from
+     the bottom of the line. The gap can't go above a paragraph instead: Android carries a line's
+     height over to the next wrapped line of the same text. Heights come from the phone's own font
+     (`rememberLineMetrics`), and a checklist's text is centred on its checkbox by them too.
 2. **Checklist note** — an ordered list of checkbox items; reorder, check off, add, remove. Ticked
    items display at the bottom of the list and return to their original slot when unticked — see
    `ChecklistItem.order` for the contract that makes that work on every client. Typing a new item

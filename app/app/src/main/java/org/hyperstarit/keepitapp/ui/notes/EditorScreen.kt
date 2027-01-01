@@ -109,11 +109,9 @@ import org.hyperstarit.keepitapp.data.rowsToSave
 import org.hyperstarit.keepitapp.data.textFromChecklist
 import org.hyperstarit.keepitapp.ui.markdown.HighlightMarks
 import org.hyperstarit.keepitapp.ui.markdown.MarkdownText
-import org.hyperstarit.keepitapp.ui.markdown.MarkdownVisualTransformation
 import org.hyperstarit.keepitapp.ui.markdown.applyMarkdown
 import org.hyperstarit.keepitapp.ui.markdown.continueListOnEnter
 import org.hyperstarit.keepitapp.ui.theme.KeepItColors
-import org.hyperstarit.keepitapp.ui.theme.LocalKeepItPalette
 import org.hyperstarit.keepitapp.ui.theme.noteSp
 import org.hyperstarit.keepitapp.ui.theme.noteSwatch
 
@@ -650,8 +648,6 @@ fun EditorScreen(
     }
 
     var menuOpen by remember { mutableStateOf(false) }
-    val palette = LocalKeepItPalette.current
-    val markdownStyling = remember(palette) { MarkdownVisualTransformation(palette) }
 
     Scaffold(
         containerColor = swatch.bg,
@@ -905,7 +901,7 @@ fun EditorScreen(
                 MarkdownText(
                     source = body.text,
                     fontSize = noteSp(14),
-                    lineHeight = noteSp(21),
+                    lineHeight = noteSp(20),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -915,7 +911,6 @@ fun EditorScreen(
                     value = body,
                     // Enter inside a list starts the next item (or ends the list on an empty one).
                     onValueChange = { body = continueListOnEnter(body, it).capped(NoteLimits.BODY) },
-                    styling = markdownStyling,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (body.text.length >= NoteLimits.BODY) {

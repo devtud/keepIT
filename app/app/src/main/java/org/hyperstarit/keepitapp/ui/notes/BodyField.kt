@@ -6,8 +6,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,39 +22,63 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import kotlinx.coroutines.delay
+import org.hyperstarit.keepitapp.ui.markdown.BODY_LINE_HEIGHT
 import org.hyperstarit.keepitapp.ui.markdown.BodyLineHeightStyle
+import org.hyperstarit.keepitapp.ui.markdown.HEADING_PREFIX
+import org.hyperstarit.keepitapp.ui.markdown.LineMetrics
 import org.hyperstarit.keepitapp.ui.markdown.MarkdownVisualTransformation
+import org.hyperstarit.keepitapp.ui.markdown.headingScale
 import org.hyperstarit.keepitapp.ui.theme.KeepItColors
+import org.hyperstarit.keepitapp.ui.theme.LocalKeepItPalette
 import org.hyperstarit.keepitapp.ui.theme.noteSp
 
 /** How long the cursor shows, and then doesn't. */
 private const val CURSOR_BLINK_MS = 500L
 
-/** How far below the baseline the cursor reaches, as a part of the text size: as far as a "g". */
-private const val CURSOR_DESCENT_EM = 0.3f
+/** What the phone's font takes above and below the baseline: it isn't the same on every phone. */
+@Composable
+internal fun rememberLineMetrics(fontSize: TextUnit): LineMetrics {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(measurer, density, fontSize) {
+        // No line height given, so the line is as tall as the font.
+        val line = measurer.measure("x", TextStyle(fontSize = fontSize))
+        val size = with(density) { fontSize.toPx() }
+        LineMetrics(ascent = line.firstBaseline / size, descent = (line.size.height - line.firstBaseline) / size)
+    }
+}
 
 /**
- * A text note's body: the raw Markdown, styled in place by [styling], with a gap between paragraphs.
+ * A text note's body: the raw Markdown, styled in place ([MarkdownVisualTransformation]), with a gap
+ * between paragraphs.
  *
- * The gap belongs to the line above it, and the field's own cursor is as tall as its line, so it
- * would hang down into the gap. This one draws its own, as tall as the text.
+ * The gap belongs to the line above it, and a field's own cursor and selection are as tall as their
+ * lines, so they would fill it. This one draws both itself, as tall as the text.
  */
 @Composable
 internal fun BodyField(
     value: TextFieldValue,
     onValueChange: (TextFieldValue) -> Unit,
-    styling: MarkdownVisualTransformation,
     modifier: Modifier = Modifier,
 ) {
+    val fontSize = noteSp(14)
+    val metrics = rememberLineMetrics(fontSize)
+    val palette = LocalKeepItPalette.current
+    val styling = remember(palette, metrics) { MarkdownVisualTransformation(palette, metrics) }
     val style = TextStyle(
-        fontSize = noteSp(14),
-        lineHeight = noteSp(21),
+        fontSize = fontSize,
+        lineHeight = BODY_LINE_HEIGHT.em,
         lineHeightStyle = BodyLineHeightStyle,
         color = KeepItColors.Text,
     )
@@ -69,43 +96,78 @@ internal fun BodyField(
         }
     }
     val cursorColor = KeepItColors.AccentInk
+    val selectionColors = LocalTextSelectionColors.current
+    val noSelection = remember(selectionColors) {
+        TextSelectionColors(handleColor = selectionColors.handleColor, backgroundColor = Color.Transparent)
+    }
 
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        textStyle = style,
-        visualTransformation = styling,
-        interactionSource = interactions,
-        // Unspecified is how the field is told to draw none.
-        cursorBrush = SolidColor(Color.Unspecified),
-        minLines = 6,
-        onTextLayout = { layout = it },
-        decorationBox = { field ->
-            Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                if (value.text.isEmpty()) Text("Take a note…", style = style.copy(color = KeepItColors.TextFaint))
-                Box(
-                    propagateMinConstraints = true,
-                    modifier = Modifier.fillMaxWidth().drawWithContent {
-                        drawContent()
-                        val text = layout
-                        val at = value.selection.start
-                        if (hasCursor && blinkOn && text != null && at <= text.layoutInput.text.length) {
-                            val line = text.getCursorRect(at)
-                            val baseline = text.getLineBaseline(text.getLineForOffset(at))
-                            val bottom = (baseline + style.fontSize.toPx() * CURSOR_DESCENT_EM).coerceAtMost(line.bottom)
-                            val width = 2.dp.toPx()
-                            drawRect(
-                                color = cursorColor,
-                                topLeft = Offset((line.left - width / 2).coerceIn(0f, (size.width - width).coerceAtLeast(0f)), line.top),
-                                size = Size(width, bottom - line.top),
-                            )
-                        }
-                    },
-                ) {
-                    field()
+    CompositionLocalProvider(LocalTextSelectionColors provides noSelection) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            textStyle = style,
+            visualTransformation = styling,
+            interactionSource = interactions,
+            // Unspecified is how the field is told to draw none.
+            cursorBrush = SolidColor(Color.Unspecified),
+            minLines = 6,
+            onTextLayout = { layout = it },
+            decorationBox = { field ->
+                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    if (value.text.isEmpty()) Text("Take a note…", style = style.copy(color = KeepItColors.TextFaint))
+                    Box(
+                        propagateMinConstraints = true,
+                        modifier = Modifier.fillMaxWidth().drawWithContent {
+                            // The styling adds no characters, so positions in the two are the same. For
+                            // a moment the layout can be that of the text before the last key press.
+                            val text = layout?.takeIf { value.selection.max <= it.layoutInput.text.length }
+                            val size = style.fontSize.toPx()
+                            if (text != null && !value.selection.collapsed) {
+                                val from = value.selection.min
+                                // A selection that takes in a line break ends on that line, not the next.
+                                val first = text.textExtent(from, size, metrics)
+                                val last = text.textExtent(value.selection.max - 1, size, metrics)
+                                clipRect(top = first.start, bottom = last.endInclusive) {
+                                    drawPath(text.getPathForRange(from, value.selection.max), selectionColors.backgroundColor)
+                                }
+                            }
+                            drawContent()
+                            if (text != null && hasCursor && blinkOn) {
+                                val extent = text.textExtent(value.selection.start, size, metrics)
+                                val x = text.getCursorRect(value.selection.start).left
+                                val width = 2.dp.toPx()
+                                drawRect(
+                                    color = cursorColor,
+                                    topLeft = Offset(
+                                        (x - width / 2).coerceIn(0f, (this.size.width - width).coerceAtLeast(0f)),
+                                        extent.start,
+                                    ),
+                                    size = Size(width, extent.endInclusive - extent.start),
+                                )
+                            }
+                        },
+                    ) {
+                        field()
+                    }
                 }
-            }
-        },
-        modifier = modifier,
-    )
+            },
+            modifier = modifier,
+        )
+    }
+}
+
+/**
+ * From the top to the bottom of the text on the line of [offset], without the room the line has
+ * around it: what the font takes, [size] being the body's text size, and more in a heading.
+ */
+private fun TextLayoutResult.textExtent(offset: Int, size: Float, metrics: LineMetrics): ClosedFloatingPointRange<Float> {
+    val line = getLineForOffset(offset)
+    val baseline = getLineBaseline(line)
+    val text = layoutInput.text.text
+    val start = if (offset == 0) 0 else text.lastIndexOf('\n', offset - 1) + 1
+    val level = text.substring(start, minOf(start + 7, text.length)).let { HEADING_PREFIX.find(it)?.value?.trim()?.length }
+    val scaled = size * (level?.let(::headingScale) ?: 1f)
+    val top = (baseline - scaled * metrics.ascent).coerceAtLeast(getLineTop(line))
+    val bottom = (baseline + scaled * metrics.descent).coerceAtMost(getLineBottom(line))
+    return top..maxOf(top, bottom)
 }

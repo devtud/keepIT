@@ -43,21 +43,28 @@ import org.hyperstarit.keepitapp.ui.theme.KeepItPalette
  * clearly, and the line breaks between paragraphs are drawn lower, so that there is a gap below each
  * ([paragraphGaps]; the field needs [BodyLineHeightStyle] for it).
  */
-class MarkdownVisualTransformation(private val palette: KeepItPalette) : VisualTransformation {
+class MarkdownVisualTransformation(
+    private val palette: KeepItPalette,
+    private val metrics: LineMetrics = LineMetrics.Roboto,
+) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText =
-        TransformedText(markdownHighlight(text.text, palette), OffsetMapping.Identity)
+        TransformedText(markdownHighlight(text.text, palette, metrics), OffsetMapping.Identity)
 
-    // Equal per theme: the field re-filters when the theme changes, and only then.
+    // Equal per theme and font: the field re-filters when one of them changes, and only then.
     override fun equals(other: Any?): Boolean =
-        other is MarkdownVisualTransformation && other.palette == palette
-    override fun hashCode(): Int = palette.hashCode()
+        other is MarkdownVisualTransformation && other.palette == palette && other.metrics == metrics
+    override fun hashCode(): Int = 31 * palette.hashCode() + metrics.hashCode()
 }
 
 /**
  * [source] with styles laid over its own characters, in [palette]'s colours. The text itself is
  * returned unchanged.
  */
-fun markdownHighlight(source: String, palette: KeepItPalette): AnnotatedString {
+fun markdownHighlight(
+    source: String,
+    palette: KeepItPalette,
+    metrics: LineMetrics = LineMetrics.Roboto,
+): AnnotatedString {
     val syntax = SpanStyle(color = palette.textFaint)
     val linkText = SpanStyle(color = palette.accentInk)
     val done = SpanStyle(color = palette.textFaint, textDecoration = TextDecoration.LineThrough)
@@ -157,7 +164,7 @@ fun markdownHighlight(source: String, palette: KeepItPalette): AnnotatedString {
     }
 
     visit(markdownParser.parse(source))
-    paragraphGaps(source, solid) { at, gap -> add(SpanStyle(baselineShift = gap), at, at + 1) }
+    paragraphGaps(source, solid) { at, gap -> add(gapBelow(gap, metrics), at, at + 1) }
     return AnnotatedString(source, spans)
 }
 
@@ -169,28 +176,47 @@ private const val SPACE_EM = 0.25f
 private fun indentSpacing(level: Int, spaces: Int): TextUnit =
     (INDENT_EM * level / spaces - SPACE_EM).coerceAtLeast(0f).em
 
+/** What a text's font takes above and below the baseline, as parts of the text's size. */
+data class LineMetrics(val ascent: Float, val descent: Float) {
+    /** The room a line of [BODY_LINE_HEIGHT] has to spare. */
+    val spare: Float get() = (BODY_LINE_HEIGHT - ascent - descent).coerceAtLeast(0f)
+
+    companion object {
+        /** Android's own font. A phone may have another, so the editor measures (`rememberLineMetrics`). */
+        val Roboto = LineMetrics(ascent = 0.928f, descent = 0.244f)
+    }
+}
+
+/** From one baseline to the next within a paragraph or a checklist item: 20 sp for text of 14. */
+internal const val BODY_LINE_HEIGHT = 20f / 14f
+
 /**
  * The line height the body needs for the gaps to show as such. Each line gets its own height, so
- * that one with a gap below it can be taller than the rest, and the room a line height gives goes
- * below the text: the gap follows on from it, and the lines of one paragraph stay evenly spaced.
+ * that one with a gap below it can be taller than the rest, and what a line has to spare goes above
+ * the text: its bottom is where the text's is, which is where the field hangs the selection handles.
  */
 internal val BodyLineHeightStyle = LineHeightStyle(
-    alignment = LineHeightStyle.Alignment.Top,
+    alignment = LineHeightStyle.Alignment.Bottom,
     trim = LineHeightStyle.Trim.None,
     mode = LineHeightStyle.Mode.PerLine,
 )
 
 /**
- * How far a line break is drawn below its line to leave [em] of space there, [em] being a part of
- * the text's size. A line is as tall as what stands in it, the line break included, and the break
- * itself shows nothing. The first 0.33 em only reaches the end of the line height (1.5 em, of which
- * the font takes 1.17); a shift counts in ascents, of 0.93 em.
+ * The style of a line break that leaves [gap] below its line, in parts of the text's size. A line is
+ * as tall as what stands in it, the line break included, and the break itself shows nothing: this
+ * one is large enough to reach as high as the line height does, so that the line keeps its distance
+ * from the one above, and stands low enough to reach [gap] below the text. A shift counts in
+ * ascents, downwards below zero.
  */
-private fun gapOf(em: Float) = BaselineShift(-(0.33f + em) / 0.93f)
+internal fun gapBelow(gap: Float, metrics: LineMetrics): SpanStyle {
+    val size = (metrics.ascent + metrics.spare) / metrics.ascent
+    val lower = metrics.descent + gap - size * metrics.descent
+    return SpanStyle(fontSize = size.em, baselineShift = BaselineShift(-lower / (size * metrics.ascent)))
+}
 
-private val GapInList = gapOf(0.3f)
-private val GapOfParagraph = gapOf(0.55f)
-private val GapAboveHeading = gapOf(0.9f)
+private const val GAP_IN_LIST = 0.3f
+private const val GAP_OF_PARAGRAPH = 0.5f
+private const val GAP_ABOVE_HEADING = 0.85f
 
 /**
  * The line breaks that get a gap below their line: every one that ends a line of text, since each
@@ -198,7 +224,7 @@ private val GapAboveHeading = gapOf(0.9f)
  * and none within the [solid] blocks. Items of a list and a heading's text stand closer. The gap is
  * there before the next line has any text, so that typing its first letter doesn't make it jump.
  */
-private inline fun paragraphGaps(source: String, solid: List<IntRange>, add: (Int, BaselineShift) -> Unit) {
+private inline fun paragraphGaps(source: String, solid: List<IntRange>, add: (Int, Float) -> Unit) {
     var start = 0
     while (true) {
         val at = source.indexOf('\n', start)
@@ -208,9 +234,9 @@ private inline fun paragraphGaps(source: String, solid: List<IntRange>, add: (In
         start = at + 1
         if (above.isBlank() || solid.any { at in it }) continue
         val gap = when {
-            HEADING_PREFIX.containsMatchIn(below) -> GapAboveHeading
-            HEADING_PREFIX.containsMatchIn(above) || LIST_ITEM.containsMatchIn(above) -> GapInList
-            else -> GapOfParagraph
+            HEADING_PREFIX.containsMatchIn(below) -> GAP_ABOVE_HEADING
+            HEADING_PREFIX.containsMatchIn(above) || LIST_ITEM.containsMatchIn(above) -> GAP_IN_LIST
+            else -> GAP_OF_PARAGRAPH
         }
         add(at, gap)
     }

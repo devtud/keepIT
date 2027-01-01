@@ -89,6 +89,18 @@ class MarkdownHighlightTest {
     }
 
     @Test
+    fun `a line with a gap keeps its distance from the line above, whatever the font`() {
+        for (font in listOf(LineMetrics.Roboto, LineMetrics(1.07f, 0.29f), LineMetrics(1.2f, 0.4f))) {
+            val style = gapBelow(0.5f, font)
+            val size = style.fontSize.value
+            val shift = style.baselineShift!!.multiplier
+            // As high as any other line reaches, and the gap lower than the text does.
+            assertEquals(font.ascent + font.spare, size * font.ascent, 0.001f)
+            assertEquals(font.descent + 0.5f, size * font.descent - shift * size * font.ascent, 0.001f)
+        }
+    }
+
+    @Test
     fun `a heading stands further from the text above it than from its own`() {
         fun gap(source: String) = markdownHighlight(source).spanStyles.mapNotNull { it.item.baselineShift }.single().multiplier
         // Further down is further below zero.
