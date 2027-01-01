@@ -180,7 +180,7 @@ fun markdownHighlight(
 }
 
 /** How long a piece of a long text is at least, in characters; a text shorter than two isn't cut. */
-private const val PIECE = 500
+private const val PIECE = 1000
 
 /** Stands in for the line break a piece would start with. It has no width, and no line ends at it. */
 internal const val PIECE_START = '\uFEFF'

@@ -61,6 +61,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -84,6 +85,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -631,19 +633,23 @@ fun EditorScreen(
 
     // Autosave: debounce edits so typing and checkbox toggles reach the outbox within a moment,
     // instead of living only in volatile UI state until the editor closes.
-    val editSignature = Perf.time("Editor: copy to compare") {
-        editSignatureOf(type, title, body.text, color, background, listIds, items)
-    }
-    var savedSignature by remember { mutableStateOf<String?>(null) }
+    // Watched from an effect, not read while composing: that had the whole editor composed again, and the
+    // note's pictures, lists and toolbar with it, at each key press.
     LaunchedEffect(loaded) {
-        // Baseline the loaded content so merely opening a note doesn't enqueue a redundant save.
-        if (loaded && savedSignature == null) savedSignature = editSignature
-    }
-    LaunchedEffect(editSignature) {
-        if (!loaded || savedSignature == null || editSignature == savedSignature) return@LaunchedEffect
-        delay(600)
-        persist()
-        savedSignature = editSignature
+        if (!loaded) return@LaunchedEffect
+        // Starts as the content was loaded, so merely opening a note doesn't enqueue a redundant save.
+        var saved: String? = null
+        snapshotFlow {
+            Perf.time("Editor: copy to compare") {
+                editSignatureOf(type, title, body.text, color, background, listIds, items)
+            }
+        }.collectLatest { signature ->
+            if (saved == null) saved = signature
+            if (signature == saved) return@collectLatest
+            delay(600)
+            persist()
+            saved = signature
+        }
     }
 
     // A screen lock or app switch backgrounds us (ON_STOP) without going through close — flush
@@ -917,23 +923,14 @@ fun EditorScreen(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 )
             } else {
-                BodyField(
-                    value = body,
-                    // Enter inside a list starts the next item (or ends the list on an empty one).
-                    onValueChange = {
+                NoteBody(
+                    body = { body },
+                    onChange = {
                         if (it.text != body.text) Perf.action("Text note, typing")
+                        // Enter inside a list starts the next item (or ends the list on an empty one).
                         body = continueListOnEnter(body, it).capped(NoteLimits.BODY)
                     },
-                    modifier = Modifier.fillMaxWidth(),
                 )
-                if (body.text.length >= NoteLimits.BODY) {
-                    Text(
-                        "A note holds up to 100,000 characters.",
-                        color = KeepItColors.TextMuted,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                }
             }
 
             Spacer(modifier = Modifier.size(16.dp))
@@ -1060,6 +1057,23 @@ fun EditorScreen(
             background = background,
             onPickBackground = { background = it },
         )
+    }
+}
+
+/** The text of a note, read only in here, so that typing in it composes this and not the whole editor. */
+@Composable
+private fun NoteBody(body: () -> TextFieldValue, onChange: (TextFieldValue) -> Unit) {
+    val value = body()
+    Column {
+        BodyField(value = value, onValueChange = onChange, modifier = Modifier.fillMaxWidth())
+        if (value.text.length >= NoteLimits.BODY) {
+            Text(
+                "A note holds up to 100,000 characters.",
+                color = KeepItColors.TextMuted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
     }
 }
 

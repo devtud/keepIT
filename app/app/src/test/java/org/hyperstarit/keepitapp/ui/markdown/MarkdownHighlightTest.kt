@@ -110,7 +110,7 @@ class MarkdownHighlightTest {
         val cut = inPieces(styled)
         val pieces = cut.pieces()
 
-        assertTrue("${pieces.size} pieces", pieces.size in 3..source.length / 500)
+        assertTrue("${pieces.size} pieces", pieces.size in 3..source.length / 1000)
         assertEquals(source.length, cut.length)
         assertEquals(styled.spanStyles, cut.spanStyles)
         assertEquals(cut.text, pieces.joinToString(""))
