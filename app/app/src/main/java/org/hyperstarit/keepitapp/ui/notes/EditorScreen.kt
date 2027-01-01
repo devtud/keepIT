@@ -910,23 +910,21 @@ fun EditorScreen(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 )
             } else {
-                TextField(
+                BodyField(
                     value = body,
                     // Enter inside a list starts the next item (or ends the list on an empty one).
                     onValueChange = { body = continueListOnEnter(body, it).capped(NoteLimits.BODY) },
-                    // The raw Markdown, styled in place: what is being written reads as it will look.
-                    visualTransformation = markdownStyling,
-                    placeholder = { Text("Take a note…", color = KeepItColors.TextFaint) },
-                    supportingText = limitNotice(body.text.length >= NoteLimits.BODY, "A note holds up to 100,000 characters."),
-                    colors = transparentFieldColors(),
-                    textStyle = androidx.compose.ui.text.TextStyle(
-                        fontSize = noteSp(14),
-                        lineHeight = noteSp(21),
-                        color = KeepItColors.Text,
-                    ),
-                    minLines = 6,
+                    styling = markdownStyling,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (body.text.length >= NoteLimits.BODY) {
+                    Text(
+                        "A note holds up to 100,000 characters.",
+                        color = KeepItColors.TextMuted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.size(16.dp))

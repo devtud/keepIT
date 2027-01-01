@@ -2,7 +2,8 @@
  * Selection-based Markdown editing for the note body textarea: each action rewrites the value
  * around the current selection and returns where the selection should land, so the toolbar stays
  * a dumb list of buttons. Inline actions toggle (applying bold to bold text removes it); line
- * actions toggle their prefix on every selected line. {@link continueList} is Enter inside a list.
+ * actions toggle their prefix on every selected line; indent and outdent move list items a level.
+ * {@link continueList} is Enter inside a list.
  *
  * The Android app's `ui/markdown/MarkdownEdit.kt` implements the same rules; both are held to the
  * same cases, `markdownEdit.json`, so a note edited on either client gets the same Markdown.
@@ -16,6 +17,8 @@ export type MarkdownAction =
   | 'heading'
   | 'bullet'
   | 'ordered'
+  | 'indent'
+  | 'outdent'
   | 'link';
 
 export interface MarkdownEdit {
@@ -40,6 +43,7 @@ export function applyMarkdown(
   const inline = INLINE_MARKERS[action];
   if (inline) return toggleInline(value, start, end, inline);
   if (action === 'link') return insertLink(value, start, end);
+  if (action === 'indent' || action === 'outdent') return moveListItems(value, start, end, action === 'indent' ? 1 : -1);
   return toggleLinePrefix(value, start, end, action as 'heading' | 'bullet' | 'ordered');
 }
 
@@ -300,6 +304,188 @@ function toggleLinePrefix(
   return { value: next, selectionStart: lineStart, selectionEnd: lineStart + block.length };
 }
 
+// ---- indent and outdent ----
+
+/** A list item as {@link moveListItems} finds it: where it is, and what it belongs to. */
+interface ListLine {
+  line: number;
+  /** Which run of list lines it is in; a paragraph, a heading or a code block ends one. */
+  block: number;
+  /** Columns before the marker, and before the text: what is indented as far as that belongs to it. */
+  indent: number;
+  content: number;
+  level: number;
+  /** Indices of the item it is nested under and of the one before it there, or -1. */
+  parent: number;
+  previous: number;
+  /** The marker ("-", "3."), as its number and delimiter when it has one. */
+  marker: string;
+  number: number | null;
+  delimiter: string;
+  /** Characters up to the text, the task box included. */
+  prefix: number;
+}
+
+/** How many columns of white space a line starts with; a tab goes to the next multiple of four. */
+function columns(space: string): number {
+  let n = 0;
+  for (const c of space) n += c === '\t' ? 4 - (n % 4) : 1;
+  return n;
+}
+
+/** Where an item's text starts, in columns, when its marker stands at [indent]. */
+function contentColumn(indent: number, marker: string, spacing: string): number {
+  // Five spaces or more after a marker are one, and then the start of an indented code block.
+  return indent + marker.length + (spacing.length > 4 ? 1 : spacing.length);
+}
+
+/**
+ * Every list item in the text, nested as the renderers read it: an item belongs to the one above it
+ * when it starts at or after that one's text. [owners] gives for each other line the item whose text
+ * goes on there, or -1.
+ */
+function listLines(lines: string[]): { items: ListLine[]; owners: number[] } {
+  const items: ListLine[] = [];
+  const owners: number[] = [];
+  let block = 0;
+  let open: number[] = [];
+  let fence: string | null = null;
+  let afterBlank = false;
+
+  lines.forEach((line, at) => {
+    const inFence = fence !== null;
+    fence = nextFence(fence, line);
+    const isCode = inFence || fence !== null;
+    const indent = columns(/^\s*/.exec(line)![0]);
+    const match = isCode ? null : LIST_ITEM.exec(line);
+    owners.push(-1);
+
+    if (match) {
+      let previous = -1;
+      while (open.length > 0 && indent < items[open[open.length - 1]].content) previous = open.pop()!;
+      const [whole, , bullet, number, delimiter, spacing] = match;
+      const marker = bullet ?? number + delimiter;
+      items.push({
+        line: at,
+        block,
+        indent,
+        content: contentColumn(indent, marker, spacing),
+        level: open.length,
+        parent: open.length > 0 ? open[open.length - 1] : -1,
+        previous,
+        marker,
+        number: number === undefined ? null : Number(number),
+        delimiter: bullet ?? delimiter,
+        prefix: whole.length,
+      });
+      open.push(items.length - 1);
+    } else if (line.trim() !== '') {
+      if (indent === 0 && (open.length === 0 || afterBlank || isCode || HEADING_PREFIX.test(line))) {
+        block++;
+        open = [];
+      } else {
+        for (const item of open) if (indent >= items[item].content) owners[at] = item;
+      }
+    }
+    afterBlank = line.trim() === '';
+  });
+  return { items, owners };
+}
+
+/**
+ * Nests the selected list items one level deeper ([by] 1), or takes them out one level (-1). What is
+ * nested under an item goes with it. An item can only go under one before it, so the first of a list
+ * can't be nested, and one that isn't nested can't be taken out: that changes nothing.
+ *
+ * The indent is as wide as the marker above it, which Markdown asks for ("  - " under "- ", "   - "
+ * under "1. "), and numbers are put in order where items left or joined. Lines that are right as
+ * they stand are left alone.
+ */
+function moveListItems(value: string, start: number, end: number, by: 1 | -1): MarkdownEdit {
+  const unchanged = { value, selectionStart: start, selectionEnd: end };
+  const lines = value.split('\n');
+  const lineAt = (pos: number) => value.slice(0, pos).split('\n').length - 1;
+  const first = lineAt(start);
+  // A selection that only reaches the start of the next line ends on the one before.
+  const last = end > start && lineStartOf(value, end) === end ? lineAt(end) - 1 : lineAt(end);
+
+  const { items, owners } = listLines(lines);
+  const isSelected = (i: number) => items[i].line >= first && items[i].line <= last;
+  const shifts: number[] = [];
+  // Whether the item is moved itself, rather than along with the one it is nested under.
+  const moves = items.map((item, i) => {
+    const along = item.parent === -1 ? 0 : shifts[item.parent];
+    let can = along === 0 && isSelected(i);
+    if (can && by === -1) can = item.level > 0;
+    if (can && by === 1) {
+      let before = item.previous;
+      while (before !== -1 && isSelected(before)) before = items[before].previous;
+      can = before !== -1;
+    }
+    shifts.push(can ? by : along);
+    return can;
+  });
+  const touched = new Set(items.filter((_, i) => moves[i]).map((item) => item.block));
+  if (touched.size === 0) return unchanged;
+
+  // Written out again from the top, each item placed by the one above it and the one before it.
+  const next = [...lines];
+  const contents: number[] = items.map((item) => item.content);
+  const prefixes = new Map<number, [number, number]>();
+  let path: { indent: number; content: number; number: number | null; delimiter: string }[] = [];
+  let block = -1;
+  items.forEach((item, i) => {
+    if (!touched.has(item.block)) return;
+    if (item.block !== block) path = [];
+    block = item.block;
+
+    const level = Math.min(item.level + shifts[i], path.length);
+    const before = path[level];
+    path = path.slice(0, level);
+    const base = level === 0 ? 0 : path[level - 1].content;
+    const stays =
+      shifts[i] === 0 &&
+      (level === 0 || (item.indent >= base && item.indent < base + 4)) &&
+      (!before || item.indent < before.content);
+    const indent = stays ? item.indent : (before?.indent ?? base);
+
+    let number = item.number;
+    if (number !== null) {
+      const old = item.previous === -1 ? undefined : items[item.previous];
+      const startedList = !old || old.number === null || old.delimiter !== item.delimiter;
+      if (before && before.number !== null && before.delimiter === item.delimiter) number = before.number + 1;
+      else if (moves[i] || !startedList) number = 1;
+    }
+    const marker = number === null ? item.marker : `${number}${item.delimiter}`;
+    const line = lines[item.line];
+    const space = /^\s*/.exec(line)![0];
+    const afterMarker = line.slice(space.length + item.marker.length);
+    next[item.line] = (indent === item.indent ? space : ' '.repeat(indent)) + marker + afterMarker;
+    prefixes.set(item.line, [item.prefix, item.prefix + next[item.line].length - line.length]);
+
+    contents[i] = contentColumn(indent, marker, /^\s*/.exec(afterMarker)![0]);
+    path.push({ indent, content: contents[i], number, delimiter: item.delimiter });
+  });
+  // The rest of an item's text, below its first line, stays under it.
+  owners.forEach((owner, at) => {
+    if (owner === -1 || contents[owner] === items[owner].content) return;
+    const space = /^\s*/.exec(lines[at])![0];
+    const width = Math.max(columns(space) + contents[owner] - items[owner].content, 0);
+    next[at] = ' '.repeat(width) + lines[at].slice(space.length);
+    prefixes.set(at, [space.length, width]);
+  });
+
+  /** Where a position went: the same character, or the start of the text if it was in the indent. */
+  const moved = (pos: number) => {
+    const at = lineAt(pos);
+    const column = pos - lineStartOf(value, pos);
+    const [was, is] = prefixes.get(at) ?? [0, 0];
+    const to = column >= was ? column + is - was : column === 0 ? 0 : Math.min(Math.max(column + is - was, 0), is);
+    return next.slice(0, at).reduce((sum, line) => sum + line.length + 1, 0) + to;
+  };
+  return { value: next.join('\n'), selectionStart: moved(start), selectionEnd: moved(end) };
+}
+
 // ---- Enter in a list ----
 
 /** A line that opens or closes a fenced code block: its fence (``` or ~~~, or longer) and the rest. */
@@ -318,25 +504,24 @@ export function insideCodeFence(text: string, lineStart: number): boolean {
 
 /** The fence of the code block the line at [lineStart] is inside (see insideCodeFence), or null. */
 export function openCodeFence(text: string, lineStart: number): string | null {
-  let open: string | null = null;
-  for (const line of text.slice(0, lineStart).split('\n')) {
-    const m = FENCE.exec(line);
-    if (!m) continue;
-    const [, fence, rest] = m;
-    if (open === null) {
-      // A backtick fence's info string can't hold a backtick: that line is inline code instead.
-      if (fence[0] !== '`' || !rest.includes('`')) open = fence;
-    } else if (fence[0] === open[0] && fence.length >= open.length && rest.trim() === '') {
-      open = null;
-    }
-  }
-  return open;
+  return text.slice(0, lineStart).split('\n').reduce<string | null>(nextFence, null);
+}
+
+/** The code block that is open after [line], given the one open before it; null for none. */
+function nextFence(open: string | null, line: string): string | null {
+  const m = FENCE.exec(line);
+  if (!m) return open;
+  const [, fence, rest] = m;
+  // A backtick fence's info string can't hold a backtick: that line is inline code instead.
+  if (open === null) return fence[0] !== '`' || !rest.includes('`') ? fence : null;
+  return fence[0] === open[0] && fence.length >= open.length && rest.trim() === '' ? null : open;
 }
 
 /**
  * What Enter does at the caret inside a list, as GitHub and most Markdown editors do: after
  * "- milk" the new line starts "- ", after "3. milk" it starts "4. ", after a task "- [ ] ". Enter on
- * an item with nothing after its marker ends the list instead, leaving an empty line. Returns null
+ * an item with nothing after its marker takes it out one level, or ends the list when it isn't
+ * nested, leaving an empty line. Returns null
  * where Enter is an ordinary newline (in a fenced code block too), so the textarea handles it.
  */
 export function continueList(value: string, start: number, end: number): MarkdownEdit | null {
@@ -351,6 +536,8 @@ export function continueList(value: string, start: number, end: number): Markdow
   if (insideCodeFence(value, lineStart)) return null;
 
   if (line.slice(match[0].length).trim().length === 0) {
+    const out = moveListItems(value, start, end, -1);
+    if (out.value !== value) return out;
     // An empty item: Enter ends the list. The marker goes and no newline is added.
     return {
       value: value.slice(0, lineStart) + value.slice(lineEnd),

@@ -7,10 +7,12 @@ import {
   CodeIcon,
   HeadingIcon,
   HighlighterIcon,
+  IndentIcon,
   ItalicIcon,
   LinkIcon,
   ListIcon,
   ListOrderedIcon,
+  OutdentIcon,
   StrikethroughIcon,
   XIcon,
 } from '../../components/icons';
@@ -23,6 +25,8 @@ const ACTIONS: { action: MarkdownAction; label: string; icon: ReactNode }[] = [
   { action: 'heading', label: 'Heading', icon: <HeadingIcon /> },
   { action: 'bullet', label: 'Bullet list', icon: <ListIcon /> },
   { action: 'ordered', label: 'Numbered list', icon: <ListOrderedIcon /> },
+  { action: 'outdent', label: 'Move list item out', icon: <OutdentIcon /> },
+  { action: 'indent', label: 'Nest list item', icon: <IndentIcon /> },
   { action: 'link', label: 'Link', icon: <LinkIcon /> },
   { action: 'code', label: 'Code', icon: <CodeIcon /> },
 ];

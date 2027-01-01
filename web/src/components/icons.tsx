@@ -408,6 +408,24 @@ export const ListOrderedIcon = (p: SVGProps<SVGSVGElement>) => (
   </Icon>
 );
 
+export const IndentIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M21 6H3" />
+    <path d="M21 12H11" />
+    <path d="M21 18H3" />
+    <path d="m3 9 3 3-3 3" />
+  </Icon>
+);
+
+export const OutdentIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M21 6H3" />
+    <path d="M21 12H11" />
+    <path d="M21 18H3" />
+    <path d="m6 9-3 3 3 3" />
+  </Icon>
+);
+
 export const LinkIcon = (p: SVGProps<SVGSVGElement>) => (
   <Icon {...p}>
     <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />

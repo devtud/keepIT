@@ -10,12 +10,12 @@ import androidx.compose.ui.text.input.TextFieldValue
  * `markdownEdit.json`.
  */
 
-enum class MarkdownAction { BOLD, ITALIC, STRIKE, CODE, HEADING, BULLET, ORDERED, LINK }
+enum class MarkdownAction { BOLD, ITALIC, STRIKE, CODE, HEADING, BULLET, ORDERED, INDENT, OUTDENT, LINK }
 
 /**
  * Applies a toolbar action to the field's current selection and returns the new value with the
  * selection where writing naturally continues. Inline actions toggle; line actions toggle their
- * prefix on every selected line.
+ * prefix on every selected line; indent and outdent move list items a level ([moveListItems]).
  */
 fun applyMarkdown(value: TextFieldValue, action: MarkdownAction): TextFieldValue {
     val start = value.selection.min
@@ -26,6 +26,8 @@ fun applyMarkdown(value: TextFieldValue, action: MarkdownAction): TextFieldValue
         MarkdownAction.STRIKE -> toggleInline(value.text, start, end, "~~")
         MarkdownAction.CODE -> toggleInline(value.text, start, end, "`")
         MarkdownAction.LINK -> insertLink(value.text, start, end)
+        MarkdownAction.INDENT -> moveListItems(value.text, start, end, by = 1)
+        MarkdownAction.OUTDENT -> moveListItems(value.text, start, end, by = -1)
         MarkdownAction.HEADING, MarkdownAction.BULLET, MarkdownAction.ORDERED ->
             toggleLinePrefix(value.text, start, end, action)
     }
@@ -185,10 +187,10 @@ private fun insertLink(text: String, start: Int, end: Int): TextFieldValue {
 
 // ---- line prefixes: heading, bullet, numbered ----
 
-private val HEADING_PREFIX = Regex("""^#{1,6}\s+""")
+internal val HEADING_PREFIX = Regex("""^#{1,6}\s+""")
 
 /** A list item's marker: indent, bullet or number, spacing, and a task box if there is one. */
-private val LIST_ITEM = Regex("""^(\s*)(?:([-*+])|(\d{1,9})([.)]))(\s+)(\[[ xX]]\s+)?""")
+internal val LIST_ITEM = Regex("""^(\s*)(?:([-*+])|(\d{1,9})([.)]))(\s+)(\[[ xX]]\s+)?""")
 
 private fun toggleLinePrefix(text: String, start: Int, end: Int, action: MarkdownAction): TextFieldValue {
     val lineStart = text.lastIndexOf('\n', start - 1) + 1
@@ -277,27 +279,25 @@ private val FENCE = Regex("""^(?:\s*>)*\s*(`{3,}|~{3,})(.*)$""")
  * markers may come before a fence, so one inside a list item or a quote counts too: reading too
  * much as code only means Enter is an ordinary newline. The web's `insideCodeFence`, rule for rule.
  */
-internal fun insideCodeFence(text: String, lineStart: Int): Boolean {
-    var open: String? = null
-    for (line in text.substring(0, lineStart).split('\n')) {
-        val m = FENCE.find(line) ?: continue
-        val fence = m.groupValues[1]
-        val rest = m.groupValues[2]
-        val opened = open
-        if (opened == null) {
-            // A backtick fence's info string can't hold a backtick: that line is inline code instead.
-            if (fence[0] != '`' || '`' !in rest) open = fence
-        } else if (fence[0] == opened[0] && fence.length >= opened.length && rest.isBlank()) {
-            open = null
-        }
-    }
-    return open != null
+internal fun insideCodeFence(text: String, lineStart: Int): Boolean =
+    text.substring(0, lineStart).split('\n').fold(null as String?, ::nextFence) != null
+
+/** The fence of the code block that is open after [line], given the one open before it. */
+internal fun nextFence(open: String?, line: String): String? {
+    val m = FENCE.find(line) ?: return open
+    val fence = m.groupValues[1]
+    val rest = m.groupValues[2]
+    // A backtick fence's info string can't hold a backtick: that line is inline code instead.
+    if (open == null) return fence.takeIf { it[0] != '`' || '`' !in rest }
+    val closes = fence[0] == open[0] && fence.length >= open.length && rest.isBlank()
+    return if (closes) null else open
 }
 
 /**
  * Continues a list when Enter is pressed in it, as GitHub and most Markdown editors do: after
  * "- milk" the new line starts "- ", after "3. milk" it starts "4. ", after a task "- [ ] ". Enter on
- * an item with nothing after its marker ends the list instead, leaving an empty line. In a fenced
+ * an item with nothing after its marker takes it out one level, or ends the list when it isn't
+ * nested, leaving an empty line. In a fenced
  * code block Enter is an ordinary newline. Anything other than a single newline typed at a caret
  * passes through untouched, so pasting, IME composition and deleting are never rewritten.
  */
@@ -322,6 +322,8 @@ fun continueListOnEnter(old: TextFieldValue, new: TextFieldValue): TextFieldValu
     if (insideCodeFence(old.text, lineStart)) return new
 
     if (line.substring(match.range.last + 1).isBlank()) {
+        val out = moveListItems(old.text, pos, pos, by = -1)
+        if (out.text != old.text) return out
         // An empty item: Enter ends the list. The marker goes and the newline is not added.
         return TextFieldValue(old.text.take(lineStart) + old.text.substring(lineEnd), TextRange(lineStart))
     }

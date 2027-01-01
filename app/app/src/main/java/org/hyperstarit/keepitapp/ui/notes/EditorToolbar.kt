@@ -30,6 +30,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatIndentDecrease
+import androidx.compose.material.icons.automirrored.filled.FormatIndentIncrease
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
@@ -170,7 +172,7 @@ internal fun EditorToolbar(
             ) { showFormatting ->
                 val formatScroll = rememberScrollState()
                 Row(
-                    // Eight formatting buttons and ✕ are wider than a phone: that set scrolls
+                    // Ten formatting buttons and ✕ are wider than a phone: that set scrolls
                     // inside the pill rather than spilling off the screen, and fades at whichever
                     // end has more beyond it — cut off at a clean edge, the last two looked absent.
                     modifier = Modifier
@@ -203,6 +205,12 @@ internal fun EditorToolbar(
                         }
                         ToolButton(Icons.Filled.FormatListNumbered, "Numbered list") {
                             onFormat(MarkdownAction.ORDERED)
+                        }
+                        ToolButton(Icons.AutoMirrored.Filled.FormatIndentDecrease, "Move list item out") {
+                            onFormat(MarkdownAction.OUTDENT)
+                        }
+                        ToolButton(Icons.AutoMirrored.Filled.FormatIndentIncrease, "Nest list item") {
+                            onFormat(MarkdownAction.INDENT)
                         }
                         ToolButton(Icons.Filled.Link, "Link") { onFormat(MarkdownAction.LINK) }
                         ToolButton(Icons.Filled.Code, "Code") { onFormat(MarkdownAction.CODE) }

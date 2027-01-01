@@ -1315,9 +1315,15 @@ A note is one of several **types**, and any note can carry a background color an
      clients. Search and previews read the text without the tags.
    - **Editing rules are shared**: `web/src/features/notes/markdownEdit.ts` and Android's
      `ui/markdown/MarkdownEdit.kt` implement the same toolbar toggles and Enter-continues-the-list,
-     each unit-tested. The Android editor also styles the raw text in place
+     each unit-tested. Both can nest a list item and take it out again (`moveListItems`): the indent
+     is as wide as the marker above, which Markdown needs, and the numbers around it are put in
+     order, as a list that starts at 2 can't even follow its parent's text. The web holds that rule
+     to what its renderer makes of random lists. The Android editor also styles the raw text in place
      (`MarkdownVisualTransformation`: same characters, dimmed syntax), where the web has a
-     preview toggle.
+     preview toggle. Space is part of that styling, never characters: a nested item's leading spaces
+     are drawn wider, and the line break at the end of a line of text is drawn lower, which makes the
+     line taller and leaves a gap below it. `BodyField` draws its own cursor so that it doesn't
+     reach into that gap.
 2. **Checklist note** — an ordered list of checkbox items; reorder, check off, add, remove. Ticked
    items display at the bottom of the list and return to their original slot when unticked — see
    `ChecklistItem.order` for the contract that makes that work on every client. Typing a new item

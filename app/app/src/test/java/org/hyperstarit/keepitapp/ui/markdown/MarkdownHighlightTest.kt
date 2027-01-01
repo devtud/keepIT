@@ -74,6 +74,48 @@ class MarkdownHighlightTest {
         assertEquals(listOf("```", "```"), out.dimmed())
     }
 
+    /** The lines with a gap below them: what stands before each line break that is drawn lower. */
+    private fun AnnotatedString.gapsBelow() = spanStyles
+        .filter { it.item.baselineShift != null }
+        .onEach { assertEquals("\n", text.substring(it.start, it.end)) }
+        .map { text.substring(0, it.start).substringAfterLast('\n') }
+
+    @Test
+    fun `each line of text has a gap below it, an empty one is a gap`() {
+        assertEquals(listOf("a", "b"), markdownHighlight("a\nb\n\nc").gapsBelow())
+        // Already there when the next line is still empty.
+        assertEquals(listOf("a"), markdownHighlight("a\n").gapsBelow())
+        assertEquals(listOf("# T", "- a", "- b"), markdownHighlight("# T\n- a\n- b\nc").gapsBelow())
+    }
+
+    @Test
+    fun `a heading stands further from the text above it than from its own`() {
+        fun gap(source: String) = markdownHighlight(source).spanStyles.mapNotNull { it.item.baselineShift }.single().multiplier
+        // Further down is further below zero.
+        assertTrue(gap("a\n# T") < gap("a\nb"))
+        assertTrue(gap("a\nb") < gap("# T\na"))
+    }
+
+    @Test
+    fun `the lines of code, tables and quotes stay together`() {
+        assertEquals(listOf("```"), markdownHighlight("```\na\nb\n```\nc").gapsBelow())
+        assertEquals(emptyList<String>(), markdownHighlight("| a | b |\n|---|---|\n| 1 | 2 |").gapsBelow())
+        assertEquals(emptyList<String>(), markdownHighlight("> a\n> b").gapsBelow())
+    }
+
+    @Test
+    fun `a nested item stands in by its level, however many spaces that took`() {
+        fun indents(source: String) = markdownHighlight(source).spanStyles
+            .filter { it.item.letterSpacing.isEm && it.item.letterSpacing.value > 0f }
+            .map { (it.end - it.start) * (it.item.letterSpacing.value + 0.25f) }
+
+        assertEquals(1, indents("- a\n  - b").size)
+        assertEquals(1.5f, indents("- a\n  - b").single(), 0.01f)
+        assertEquals(1.5f, indents("1. a\n   1. b").single(), 0.01f)
+        assertEquals(listOf(1.5f, 3f), indents("- a\n  - b\n    - c").map { Math.round(it * 100) / 100f })
+        assertEquals(emptyList<Float>(), indents("- a\n- b"))
+    }
+
     @Test
     fun `the styling is drawn in the theme it was made for`() {
         // The field re-filters when the theme changes; a transformation that ignored its palette

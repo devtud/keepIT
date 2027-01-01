@@ -7,8 +7,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.em
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
+import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.ext.task.list.items.TaskListItemMarker
 import org.commonmark.node.BlockQuote
 import org.commonmark.node.Code
@@ -33,6 +38,10 @@ import org.hyperstarit.keepitapp.ui.theme.KeepItPalette
  * Only styles are added, never characters, so [OffsetMapping.Identity] holds: the cursor, the
  * selection, the keyboard's composition and the formatting toolbar all work on the source text,
  * exactly as without it. A preview that rewrote the text would have to map every offset back.
+ *
+ * Space is a style here too: a nested item's leading spaces are drawn wider, so that it stands in
+ * clearly, and the line breaks between paragraphs are drawn lower, so that there is a gap below each
+ * ([paragraphGaps]; the field needs [BodyLineHeightStyle] for it).
  */
 class MarkdownVisualTransformation(private val palette: KeepItPalette) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText =
@@ -54,6 +63,8 @@ fun markdownHighlight(source: String, palette: KeepItPalette): AnnotatedString {
     val done = SpanStyle(color = palette.textFaint, textDecoration = TextDecoration.LineThrough)
     val code = codeStyle(palette)
     val spans = mutableListOf<AnnotatedString.Range<SpanStyle>>()
+    // Blocks whose lines belong close together: code, tables, quotes.
+    val solid = mutableListOf<IntRange>()
     fun add(style: SpanStyle, start: Int?, end: Int?) {
         if (start == null || end == null) return
         val s = start.coerceIn(0, source.length)
@@ -65,6 +76,9 @@ fun markdownHighlight(source: String, palette: KeepItPalette): AnnotatedString {
         val s = node.start()
         val e = node.end()
         if (s != null && e != null) {
+            if (node is FencedCodeBlock || node is IndentedCodeBlock || node is TableBlock || node is BlockQuote) {
+                solid += s until e
+            }
             when (node) {
                 is Heading -> {
                     add(headingStyle(node.level), s, e)
@@ -95,6 +109,14 @@ fun markdownHighlight(source: String, palette: KeepItPalette): AnnotatedString {
                     }
                 }
                 is ListItem -> {
+                    val lineStart = source.lastIndexOf('\n', s - 1) + 1
+                    var spaces = 0
+                    while (source.getOrNull(lineStart + spaces) == ' ') spaces++
+                    val level = generateSequence(node.parent) { it.parent }.count { it is ListItem }
+                    // Not for an item on its parent's own line ("- - a"): the space there isn't its.
+                    if (level > 0 && spaces > 0 && source.substring(lineStart, s).isBlank()) {
+                        add(SpanStyle(letterSpacing = indentSpacing(level, spaces)), lineStart, lineStart + spaces)
+                    }
                     // The marker: everything from the item's start up to its content.
                     add(syntax, s, node.firstChild?.start())
                     if (taskMarkerOf(node)?.isChecked == true) add(done, node.firstChild?.end(), e)
@@ -135,7 +157,63 @@ fun markdownHighlight(source: String, palette: KeepItPalette): AnnotatedString {
     }
 
     visit(markdownParser.parse(source))
+    paragraphGaps(source, solid) { at, gap -> add(SpanStyle(baselineShift = gap), at, at + 1) }
     return AnnotatedString(source, spans)
+}
+
+/** What a level of nesting measures, and a space by itself, in the text's own size. */
+private const val INDENT_EM = 1.5f
+private const val SPACE_EM = 0.25f
+
+/** How far apart to draw the [spaces] before a nested item, for it to stand in by its [level]. */
+private fun indentSpacing(level: Int, spaces: Int): TextUnit =
+    (INDENT_EM * level / spaces - SPACE_EM).coerceAtLeast(0f).em
+
+/**
+ * The line height the body needs for the gaps to show as such. Each line gets its own height, so
+ * that one with a gap below it can be taller than the rest, and the room a line height gives goes
+ * below the text: the gap follows on from it, and the lines of one paragraph stay evenly spaced.
+ */
+internal val BodyLineHeightStyle = LineHeightStyle(
+    alignment = LineHeightStyle.Alignment.Top,
+    trim = LineHeightStyle.Trim.None,
+    mode = LineHeightStyle.Mode.PerLine,
+)
+
+/**
+ * How far a line break is drawn below its line to leave [em] of space there, [em] being a part of
+ * the text's size. A line is as tall as what stands in it, the line break included, and the break
+ * itself shows nothing. The first 0.33 em only reaches the end of the line height (1.5 em, of which
+ * the font takes 1.17); a shift counts in ascents, of 0.93 em.
+ */
+private fun gapOf(em: Float) = BaselineShift(-(0.33f + em) / 0.93f)
+
+private val GapInList = gapOf(0.3f)
+private val GapOfParagraph = gapOf(0.55f)
+private val GapAboveHeading = gapOf(0.9f)
+
+/**
+ * The line breaks that get a gap below their line: every one that ends a line of text, since each
+ * line typed is a paragraph to whoever typed it. None after an empty line, which is a gap already,
+ * and none within the [solid] blocks. Items of a list and a heading's text stand closer. The gap is
+ * there before the next line has any text, so that typing its first letter doesn't make it jump.
+ */
+private inline fun paragraphGaps(source: String, solid: List<IntRange>, add: (Int, BaselineShift) -> Unit) {
+    var start = 0
+    while (true) {
+        val at = source.indexOf('\n', start)
+        if (at == -1) return
+        val above = source.substring(start, at)
+        val below = source.substring(at + 1, source.indexOf('\n', at + 1).let { if (it == -1) source.length else it })
+        start = at + 1
+        if (above.isBlank() || solid.any { at in it }) continue
+        val gap = when {
+            HEADING_PREFIX.containsMatchIn(below) -> GapAboveHeading
+            HEADING_PREFIX.containsMatchIn(above) || LIST_ITEM.containsMatchIn(above) -> GapInList
+            else -> GapOfParagraph
+        }
+        add(at, gap)
+    }
 }
 
 /** Styles a delimited inline: the whole of it, then its [width]-character markers in [marker]. */
