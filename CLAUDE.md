@@ -1,5 +1,8 @@
 # keepIT
 
+> **This is a fork** of [Richy1989/keepIT](https://github.com/Richy1989/keepIT).
+> The app and the server change together: a server change the app should know of includes the app's side.
+
 A notes app: a React web frontend and a native Android client over a shared ASP.NET Core REST API,
 with real-time sync across a user's devices. Notes can be **shared between users** (owner + Viewer/Editor
 grants), and support checklists, **image attachments**, colors, pins/archive/trash, per-user lists,
@@ -30,6 +33,7 @@ and the **Android app** (`app/`). They talk only over HTTP + WebSocket — never
   text the server hasn't taken stays in the editor and in `features/notes/unsavedNotes.ts`, with the reason.
 - **The security headers of both nginx configs are one file**, `web/security-headers.conf`. The CSP allows the
   inline script of `web/index.html` by hash: change the script, and `csp.test.ts` names the new hash.
+- **An account from single sign-on is its issuer + subject** (`AspNetUserLogins`), never its email: see `Auth/Oidc/OidcAccountService.cs` for why an existing account is not linked by email.
 - **Refresh token stays in the httpOnly cookie.** Never put any token in localStorage.
 - **Note access is "own OR shared", never a bare `OwnerId == me`.** Resolve every note endpoint's access through `NoteAccessService` (`Notes/NoteAccessService.cs`): read needs ownership or any share; content writes need ownership or an **Editor** share; hard-delete is owner-only. Pin/archive/trash and list membership are **per-user** — write the caller's `NoteUserState` / `NoteList` row, not the shared note.
 - **Never build an outbound link from the request.** `Origin`, `Host` and forwarded headers are whatever the sender chooses. A link that reaches a user's inbox (password reset today, invites to non-users later) is built only from `App:PublicBaseUrl` (`Infrastructure/PublicBaseUrl.cs`); without it, don't send the email.
