@@ -1,0 +1,3 @@
+Fixed: tapping in a long note to edit it jumped to the start of the note. The line you tap stays in view when the keyboard opens.
+Fixed: a checklist item with sub-items sometimes left them behind when you dragged it.
+Faster: typing in long notes, and ticking and dragging in long checklists.
