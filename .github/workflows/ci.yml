@@ -239,6 +239,19 @@ jobs:
         run: |
           chmod +x ./gradlew   # git tracks the exec bit, but keep this as a Windows-edit safety net
           ./gradlew :app:compileDebugKotlin :app:testMinifiedUnitTest --no-daemon
+      - name: Show failed tests
+        # As annotations, which anyone can read on the run's page; its log needs a GitHub sign-in.
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for path in glob.glob("app/build/test-results/**/*.xml", recursive=True):
+              for case in ET.parse(path).iter("testcase"):
+                  for failure in case.findall("failure"):
+                      text = (failure.get("message") or failure.text or "")[:1500]
+                      text = text.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+                      print(f"::error title={case.get('classname').split('.')[-1]}::{case.get('name')}%0A{text}")
+          PY
       - name: Decode the signing key
         # A secret, so absent in a fork's pull request: the APK is then left unsigned, and not offered.
         if: ${{ !cancelled() }}

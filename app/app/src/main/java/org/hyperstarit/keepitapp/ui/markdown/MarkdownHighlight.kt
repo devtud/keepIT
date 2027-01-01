@@ -234,8 +234,21 @@ internal fun pieceStarts(text: String, least: Int = PIECE): List<Int> {
     return starts
 }
 
-/** A link defined apart from where it is used, and HTML that an empty line doesn't end. */
-private val NEEDS_WHOLE = Regex("""^ {0,3}\[[^\]]+\]:|<(?:[!?]|pre|script|style|textarea)""", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
+/**
+ * What makes a text one that can't be styled in pieces: a link defined apart from where it is used, HTML,
+ * in which a code block's fence is no fence and some of which goes on over empty lines, and a fence that
+ * isn't at the start of its line, as one left open in a list ends with the list. A highlight's `<mark>`
+ * is none of these.
+ */
+internal val NEEDS_WHOLE = Regex(
+    listOf(
+        """^ {0,3}\[[^\]]+\]:""",
+        """^[ \t>*+-]*<(?!/?mark\b)[a-z/]""",
+        """<(?:[!?]|pre|script|style|textarea)""",
+        """^[ \t>*+\-\d.)]+(?:```|~~~)""",
+    ).joinToString("|"),
+    setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE),
+)
 
 /**
  * [markdownHighlight] for a text being typed: a long one is styled piece by piece, and the pieces that
