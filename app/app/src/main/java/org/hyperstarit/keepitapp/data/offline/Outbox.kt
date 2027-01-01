@@ -59,8 +59,8 @@ class Outbox(private val store: LocalStore) {
     suspend fun peek(): PendingOp? = mutex.withLock { ops.firstOrNull() }
 
     /**
-     * Marks a queued create as gone out, on disk, before its POST does: from then on the server may
-     * hold what it makes, so [coalesce] folds nothing more into it.
+     * Marks a queued create or edit as gone out, on disk, before its request does: from then on the
+     * server may have it, so [coalesce] folds nothing more into it.
      */
     suspend fun markSent(opId: String) = mutex.withLock {
         ops = ops.map { op ->
@@ -68,6 +68,7 @@ class Outbox(private val store: LocalStore) {
                 op.opId != opId -> op
                 op is PendingOp.Create -> op.copy(sent = true)
                 op is PendingOp.CreateList -> op.copy(sent = true)
+                op is PendingOp.Update -> op.copy(sent = true)
                 else -> op
             }
         }.toMutableList()
@@ -142,6 +143,7 @@ class Outbox(private val store: LocalStore) {
  *   doesn't exist server-side yet, so one POST carries the final content. Otherwise they replace
  *   any earlier op of the same kind for the note (absolute payloads: only the last matters); a
  *   replaced Update hands on the fields it named, so the merged one names both edits' fields.
+ *   One that has gone out ([PendingOp.Update.sent]) is left alone: the next queues behind it.
  * - **SetState** merges field-wise into an earlier queued SetState (non-null flags overwrite).
  * - **SetReminder / ClearReminder** are a last-wins pair: either replaces any earlier reminder op
  *   for the note. A Clear against a note that only exists locally queues nothing (the server never
@@ -199,7 +201,7 @@ fun coalesce(ops: List<PendingOp>, incoming: PendingOp): List<PendingOp> {
             } else {
                 // The earlier edit's fields still have to reach the server, so the merged edit names
                 // both edits' fields: its content is the later one's, which holds the earlier's too.
-                val earlier = ops.filterIsInstance<PendingOp.Update>().firstOrNull { it.noteId == id }
+                val earlier = ops.filterIsInstance<PendingOp.Update>().firstOrNull { it.noteId == id && !it.sent }
                 // No fields means all but the background, so an edit naming the background and one
                 // naming nothing merge into one that names them all, background included.
                 val namesBackground = listOfNotNull(earlier?.dto?.fields, incoming.dto.fields)
@@ -226,7 +228,7 @@ fun coalesce(ops: List<PendingOp>, incoming: PendingOp): List<PendingOp> {
                     earlier != null && (earlier.dto.fields ?: NoteFields.SET_BY_DEFAULT).contains(NoteFields.BODY)
                 val bodyBase = if (earlierSetsBody) earlier!!.dto.bodyBase else incoming.dto.bodyBase
                 val checklistBase = if (earlierSetsChecklist) earlier!!.dto.checklistBase else incoming.dto.checklistBase
-                ops.filterNot { it is PendingOp.Update && it.noteId == id } +
+                ops.filterNot { it === earlier } +
                     incoming.copy(
                         dto = incoming.dto.copy(
                             fields = fields,

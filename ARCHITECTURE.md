@@ -630,16 +630,27 @@ Recording a pending invite keyed by email and resolving it on signup is a planne
   within one field, the edit that arrives last wins, except for the text and the checklist, which
   merge (below). Before, an update replaced the whole note, and an edit queued offline on Android
   silently reverted whatever had changed meanwhile in the parts it never touched.
-- **Text merges line by line.** An update may send `bodyBase`, the text its edit started from, and
-  the server applies only the lines that differ between that and `body` to the text as it is now
-  (`Notes/TextMerge.cs`, a three-way merge as in version control). Where both changed the same lines
-  both versions are kept, one below the other: a doubled line is easy to tidy up, a lost one is gone.
-  Without a base the text is replaced whole, as before, which is what older apps send. A merge that
-  would exceed the text limit is refused with a 400. Saves of one note run one after another in the
-  process, so two that arrive together both see the other's result. Only the server merges; the
-  clients take its result: the web and Android editors adopt a remote text while they have nothing
-  unsaved, with the caret kept beside the text it was in, and otherwise at their next save. It isn't
-  a CRDT: two people typing in the same line at once get that line twice.
+- **Text merges line by line, and within a line word by word.** An update may send `bodyBase`, the text
+  its edit started from, and the server merges the two sides' changes to it (`Notes/TextMerge.cs`): a
+  line that was there before stays if *both* kept it, and whatever either wrote stays. A line both
+  changed is merged by its words ("at 7" → "at 8" and "at 7, bring wine" give "at 8, bring wine"); only
+  where both changed the same words are both versions kept, one below the other: a doubled line is easy
+  to tidy up, a lost one is gone. Without a base the text is replaced whole, as before, which is what
+  older apps send. A merge that would exceed the text limit is refused with a 400. Saves of one note run
+  one after another in the process, so two that arrive together both see the other's result. Only the
+  server merges; the clients take its result: the web and Android editors adopt a remote text while they
+  have nothing unsaved, with the caret kept beside the text it was in, and otherwise at their next save.
+  It isn't a CRDT: two people typing in the same word at once get that line twice.
+- **An edit is written once, and one that has gone out is never altered.** A client gives each edit an id
+  (`editId`). The server remembers it with the note (`AppliedEdit`, 60 days, written with the edit in
+  one transaction), so an edit sent again after a lost answer changes nothing more. That only works if
+  it is sent again as it was. So a later edit never folds into one that has gone out
+  (`PendingOp.Update.sent`; the web's `DraftSaver.unanswered`): it waits behind it and starts from it.
+  Folding them together had the server merge its own copy of the first with the second, and a typo
+  corrected while the save was on its way showed in both spellings, for one person alone.
+  `TwoDevicesTests` plays two devices editing at random over a connection that loses requests and
+  answers, and checks that both end up the same with nothing lost, doubled or brought back. Change
+  anything about merging or the outbox, and that is the test to trust.
 - **Shared checklists merge row by row.** Two people ticking the same shopping list, each sending
   their whole list, undid each other's ticks, deleted the row the other had just added and brought
   back rows the other had deleted. So an update may also send `checklistBase`, the rows it started
@@ -647,7 +658,9 @@ Recording a pending invite keyed by email and resolving it on signup is a planne
   it is now (`Notes/ChecklistMerge.cs`): rows ticked, renamed, indented, added, deleted or moved.
   Rows are matched by id, so a new row arrives with an id the client made up, which the server keeps
   when no other row has it: the same save sent twice (an outbox after a lost response) adds the row
-  once. A row one person changed and another deleted stays deleted; a type switch replaces the list
+  once. Only the rows an edit moved are moved (those outside the longest run still in order), so two
+  people who each drag another row both get what they did. A row deleted on one side is gone, unless the
+  other changed its *text*: then it stays, since an item too many is easier to fix than a lost one. A type switch replaces the list
   whole, and so does a base with a row that has no id (a note the web shows before its first
   refetch), which can't be matched and would otherwise leave every row twice. Without a base the
   list is replaced whole, as before, which is what Android apps before 1.5.0 still send — their

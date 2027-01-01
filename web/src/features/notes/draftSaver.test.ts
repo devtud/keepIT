@@ -81,6 +81,40 @@ describe('DraftSaver', () => {
     expect(saver.getState()).toMatchObject({ dirty: false, error: null });
   });
 
+  it('sends a save whose answer got lost again as it was, before what was typed since', async () => {
+    const { saver, calls } = server(note());
+    saver.edit({ body: 'one\nMilc' });
+    await pause();
+    await calls[0].fail(new TypeError('Failed to fetch'));
+    saver.edit({ body: 'one\nMilk' });
+
+    await pause(RETRY_MS);
+    expect(calls[1].body).toEqual(calls[0].body);
+    expect(calls[1].body.editId).toMatch(/^[0-9a-f-]{36}$/);
+
+    await calls[1].answer({});
+    await pause();
+    expect(calls[2].body).toMatchObject({ body: 'one\nMilk', bodyBase: 'one\nMilc' });
+    expect(calls[2].body.editId).not.toBe(calls[0].body.editId);
+    await calls[2].answer({});
+    expect(saver.getState()).toMatchObject({ dirty: false, draft: { body: 'one\nMilk' } });
+  });
+
+  it('still sends a lost save again when its text was put back', async () => {
+    // The server may have it, and then has to be told that it was undone.
+    const { saver, calls } = server(note());
+    saver.edit({ body: 'two' });
+    await pause();
+    await calls[0].fail(new TypeError('Failed to fetch'));
+    saver.edit({ body: 'one' });
+    expect(saver.getState().dirty).toBe(true);
+
+    await pause(RETRY_MS);
+    await calls[1].answer({});
+    await pause();
+    expect(calls[2].body).toMatchObject({ body: 'one', bodyBase: 'two' });
+  });
+
   it('does not repeat what the server refused until it changes', async () => {
     const { saver, calls } = server(note());
     saver.edit({ title: 'x' });

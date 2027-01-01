@@ -49,6 +49,9 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
     /// <summary>Notes published to the internet (at most one link per note).</summary>
     public DbSet<NotePublicLink> NotePublicLinks => Set<NotePublicLink>();
 
+    /// <summary>Edits already written, so one sent twice is written once.</summary>
+    public DbSet<AppliedEdit> AppliedEdits => Set<AppliedEdit>();
+
     /// <summary>Per-user user settings.</summary>
     public DbSet<UserSettings> UserSettings => Set<UserSettings>();
 
@@ -120,6 +123,12 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
             // Explicit lengths: without them Postgres gives these unbounded `text`.
             e.Property(m => m.FileName).HasMaxLength(128).IsRequired();
             e.Property(m => m.ThumbFileName).HasMaxLength(128).IsRequired();
+        });
+
+        builder.Entity<AppliedEdit>(e =>
+        {
+            e.HasKey(a => new { a.NoteId, a.EditId });
+            e.HasOne(a => a.Note).WithMany().HasForeignKey(a => a.NoteId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<KeepList>(e =>

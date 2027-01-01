@@ -102,6 +102,36 @@ class RetriedCreateOpsTest {
     }
 
     @Test
+    fun `a typo corrected while the save is on its way goes out after it, from what was sent`() {
+        val typo = PendingOp.Update("n1", UpdateNoteDto(type = "Text", body = "Milc", bodyBase = "", fields = listOf("Body"))).copy(sent = true)
+        val corrected = PendingOp.Update("n1", UpdateNoteDto(type = "Text", body = "Milk", bodyBase = "Milc", fields = listOf("Body")))
+
+        assertEquals(listOf(typo, corrected), coalesce(listOf(typo), corrected))
+    }
+
+    @Test
+    fun `further edits fold into the one still waiting, not into the one that has gone out`() {
+        fun edit(body: String, base: String) =
+            PendingOp.Update("n1", UpdateNoteDto(type = "Text", body = body, bodyBase = base, fields = listOf("Body")))
+        val sent = edit("a", base = "").copy(sent = true)
+
+        val ops = coalesce(coalesce(listOf(sent), edit("ab", base = "a")), edit("abc", base = "ab"))
+
+        assertEquals(2, ops.size)
+        assertEquals(sent, ops[0])
+        assertEquals("abc", (ops[1] as PendingOp.Update).dto.body)
+        assertEquals("a", (ops[1] as PendingOp.Update).dto.bodyBase)
+    }
+
+    @Test
+    fun `deleting a note drops its edits, the one that has gone out included`() {
+        val sent = PendingOp.Update("n1", UpdateNoteDto(type = "Text", body = "a")).copy(sent = true)
+        val delete = PendingOp.Delete("n1")
+
+        assertEquals(listOf(delete), coalesce(listOf(sent), delete))
+    }
+
+    @Test
     fun `a queue written before creates were marked reads them as not yet sent`() {
         val json = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true }
         val old = """{"type":"create","tempId":"local-1","dto":{"title":"Groceries"},"opId":"op-1"}"""

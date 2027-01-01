@@ -2444,6 +2444,8 @@ export interface components {
             background?: null | string;
             checklistItems?: null | components["schemas"]["ChecklistItemDto"][];
             checklistBase?: null | components["schemas"]["ChecklistItemDto"][];
+            /** Format: uuid */
+            editId?: null | string;
             fields?: null | components["schemas"]["NoteField"][];
         };
         UpdateProfileRequestDto: {

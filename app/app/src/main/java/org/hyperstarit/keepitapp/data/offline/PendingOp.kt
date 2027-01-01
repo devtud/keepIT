@@ -85,6 +85,14 @@ sealed class PendingOp {
         val dto: UpdateNoteDto,
         override val opId: String = newOpId(),
         override val enqueuedAtUtc: String = "",
+        /**
+         * True once the PUT has gone out ([Outbox.markSent]), answered or not: the server may have it.
+         * From then on it is sent again only as it was, under the same id, and a later edit queues
+         * behind it with a base of its own. Folded into this one it would start from what the note was
+         * before both, and the server would merge its own copy of the first with the second: a typo
+         * corrected while the save was on its way then showed in both spellings.
+         */
+        val sent: Boolean = false,
     ) : PendingOp()
 
     @Serializable

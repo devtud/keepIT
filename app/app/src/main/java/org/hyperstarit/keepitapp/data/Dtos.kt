@@ -357,6 +357,11 @@ data class UpdateNoteDto(
      * wrote meanwhile survives; without it, and on a server from before it, the text is replaced whole.
      */
     val bodyBase: String? = null,
+    /**
+     * An id for this edit, so that the server writes it once however often it is sent. Filled in as it
+     * goes out ([org.hyperstarit.keepitapp.data.offline.SyncEngine]); an older server ignores it.
+     */
+    val editId: String? = null,
     val color: String? = null,
     /** The background image's name ([NoteDto.background]); set only when [fields] names it. */
     val background: String? = null,

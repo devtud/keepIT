@@ -14,9 +14,19 @@ app. Earlier versions are on the [releases page](https://github.com/Richy1989/ke
 ### 🔧 Improvements
 
 - The Android app asks for the server first, then shows the ways to sign in that it offers.
+- Two people changing different words of one line now get one line with both changes, instead of the
+  line twice.
+- Two people who each move another checklist item both keep their move. Before, the last one's order won.
+- A checklist item deleted by one person stays if another changed its text meanwhile. If it was only
+  ticked or moved, it is gone as before.
 
 ### 🐛 Fixes
 
+- A typo corrected in the Android app while the previous save was still on its way could leave both
+  spellings in the note, one below the other — fixed. Needs the updated server.
+- On a bad connection an edit could be applied twice, which brought back a checklist item someone had
+  deleted in between — fixed on web and Android. Needs the updated server.
+- Lines one person corrected could come back when someone else had written between them — fixed.
 - The Android app could crash while a photo added to an open note finished uploading, most easily with
   several at once — fixed.
 

@@ -89,5 +89,75 @@
     "current": [{ "id": "milk", "text": "milk" }, { "id": "bread", "text": "bread" }],
     "edit": [{ "id": null, "text": "milk", "isChecked": true }, { "id": null, "text": "bread" }],
     "merged": [{ "id": null, "text": "milk", "isChecked": true }, { "id": null, "text": "bread" }]
+  },
+  {
+    "name": "two people who each move another row both keep their move",
+    "base": [{"id": "A", "text": "A"}, {"id": "B", "text": "B"}, {"id": "C", "text": "C"}, {"id": "D", "text": "D"}, {"id": "E", "text": "E"}],
+    "current": [{"id": "E", "text": "E"}, {"id": "A", "text": "A"}, {"id": "B", "text": "B"}, {"id": "C", "text": "C"}, {"id": "D", "text": "D"}],
+    "edit": [{"id": "B", "text": "B"}, {"id": "C", "text": "C"}, {"id": "A", "text": "A"}, {"id": "D", "text": "D"}, {"id": "E", "text": "E"}],
+    "merged": [{"id": "E", "text": "E"}, {"id": "B", "text": "B"}, {"id": "C", "text": "C"}, {"id": "A", "text": "A"}, {"id": "D", "text": "D"}]
+  },
+  {
+    "name": "both move the same row: the later move wins",
+    "base": [{"id": "A", "text": "A"}, {"id": "B", "text": "B"}, {"id": "C", "text": "C"}, {"id": "D", "text": "D"}],
+    "current": [{"id": "D", "text": "D"}, {"id": "A", "text": "A"}, {"id": "B", "text": "B"}, {"id": "C", "text": "C"}],
+    "edit": [{"id": "A", "text": "A"}, {"id": "D", "text": "D"}, {"id": "B", "text": "B"}, {"id": "C", "text": "C"}],
+    "merged": [{"id": "A", "text": "A"}, {"id": "D", "text": "D"}, {"id": "B", "text": "B"}, {"id": "C", "text": "C"}]
+  },
+  {
+    "name": "two rows that swap places do so once",
+    "base": [{"id": "A", "text": "A"}, {"id": "B", "text": "B"}, {"id": "C", "text": "C"}],
+    "current": [{"id": "A", "text": "A"}, {"id": "B", "text": "B"}, {"id": "C", "text": "C"}],
+    "edit": [{"id": "B", "text": "B"}, {"id": "A", "text": "A"}, {"id": "C", "text": "C"}],
+    "merged": [{"id": "B", "text": "B"}, {"id": "A", "text": "A"}, {"id": "C", "text": "C"}]
+  },
+  {
+    "name": "a parent moved with its sub-items stays ahead of them",
+    "base": [{"id": "A", "text": "A"}, {"id": "a1", "text": "a1", "indent": 1}, {"id": "a2", "text": "a2", "indent": 1}, {"id": "B", "text": "B"}, {"id": "C", "text": "C"}],
+    "current": [{"id": "C", "text": "C"}, {"id": "A", "text": "A"}, {"id": "a1", "text": "a1", "indent": 1}, {"id": "a2", "text": "a2", "indent": 1}, {"id": "B", "text": "B"}],
+    "edit": [{"id": "B", "text": "B"}, {"id": "A", "text": "A"}, {"id": "a1", "text": "a1", "indent": 1}, {"id": "a2", "text": "a2", "indent": 1}, {"id": "C", "text": "C"}],
+    "merged": [{"id": "B", "text": "B"}, {"id": "C", "text": "C"}, {"id": "A", "text": "A"}, {"id": "a1", "text": "a1", "indent": 1}, {"id": "a2", "text": "a2", "indent": 1}]
+  },
+  {
+    "name": "a move and a tick of the same row both stay",
+    "base": [{"id": "A", "text": "A"}, {"id": "B", "text": "B"}, {"id": "C", "text": "C"}],
+    "current": [{"id": "A", "text": "A"}, {"id": "B", "text": "B"}, {"id": "C", "text": "C", "isChecked": true}],
+    "edit": [{"id": "C", "text": "C"}, {"id": "A", "text": "A"}, {"id": "B", "text": "B"}],
+    "merged": [{"id": "C", "text": "C", "isChecked": true}, {"id": "A", "text": "A"}, {"id": "B", "text": "B"}]
+  },
+  {
+    "name": "a moved row that someone deleted stays deleted",
+    "base": [{"id": "A", "text": "A"}, {"id": "B", "text": "B"}, {"id": "C", "text": "C"}],
+    "current": [{"id": "A", "text": "A"}, {"id": "B", "text": "B"}],
+    "edit": [{"id": "C", "text": "C"}, {"id": "A", "text": "A"}, {"id": "B", "text": "B"}],
+    "merged": [{"id": "A", "text": "A"}, {"id": "B", "text": "B"}]
+  },
+  {
+    "name": "a row someone deleted comes back when the edit changed its text",
+    "base": [{"id": "A", "text": "A"}, {"id": "B", "text": "B"}, {"id": "C", "text": "C"}],
+    "current": [{"id": "A", "text": "A"}, {"id": "C", "text": "C"}],
+    "edit": [{"id": "A", "text": "A"}, {"id": "B", "text": "B, two of them"}, {"id": "C", "text": "C"}],
+    "merged": [{"id": "A", "text": "A"}, {"id": "B", "text": "B, two of them"}, {"id": "C", "text": "C"}]
+  },
+  {
+    "name": "a row the edit deleted stays when someone changed its text meanwhile",
+    "base": [{"id": "A", "text": "A"}, {"id": "B", "text": "B"}, {"id": "C", "text": "C"}],
+    "current": [{"id": "A", "text": "A"}, {"id": "B", "text": "B, two of them"}, {"id": "C", "text": "C"}],
+    "edit": [{"id": "A", "text": "A"}, {"id": "C", "text": "C"}],
+    "merged": [{"id": "A", "text": "A"}, {"id": "B", "text": "B, two of them"}, {"id": "C", "text": "C"}]
+  },
+  {
+    "name": "a row someone deleted stays deleted when the edit only emptied it",
+    "base": [{"id": "A", "text": "A"}, {"id": "B", "text": "B"}],
+    "current": [{"id": "A", "text": "A"}],
+    "edit": [{"id": "A", "text": "A"}, {"id": "B", "text": ""}],
+    "merged": [{"id": "A", "text": "A"}]
+  },
+  {
+    "name": "a row put after one that someone gave a sub-item goes below the sub-item",
+    "base": [{"id": "A", "text": "A"}, {"id": "B", "text": "B"}, {"id": "D", "text": "D"}],
+    "current": [{"id": "A", "text": "A"}, {"id": "a1", "text": "a1", "indent": 1}, {"id": "B", "text": "B"}, {"id": "D", "text": "D"}],
+    "edit": [{"id": "A", "text": "A"}, {"id": "D", "text": "D"}, {"id": "B", "text": "B"}],
+    "merged": [{"id": "A", "text": "A"}, {"id": "a1", "text": "a1", "indent": 1}, {"id": "D", "text": "D"}, {"id": "B", "text": "B"}]
   }
 ]

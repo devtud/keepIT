@@ -197,10 +197,14 @@ class SyncEngine(
                         updater.onIdRemapped(op.tempId, created.id)
                     }
 
-                    is PendingOp.Update -> client.api.updateNote(
-                        op.noteId,
-                        op.dto.forServer(storesBackgrounds = serverFeatures.backgrounds == true),
-                    )
+                    is PendingOp.Update -> {
+                        // Marked first: if the answer is lost, the server may have the edit already.
+                        outbox.markSent(op.opId)
+                        client.api.updateNote(
+                            op.noteId,
+                            op.dto.forServer(storesBackgrounds = serverFeatures.backgrounds == true).copy(editId = op.opId),
+                        )
+                    }
                     is PendingOp.SetState -> client.api.setNoteState(op.noteId, op.state)
                     is PendingOp.SetLists -> client.api.setNoteLists(op.noteId, SetNoteListsDto(op.listIds))
                     is PendingOp.SetReminder -> client.api.setReminder(op.noteId, op.dto)

@@ -19,6 +19,22 @@ public sealed class TextMergeTests
     // The same line: both versions, what was there first.
     [InlineData("milk", "milk and eggs", "milk and bread", "milk and bread\nmilk and eggs")]
     [InlineData("x\nmilk\ny", "x\noat milk\ny", "x\nsoy milk\ny", "x\nsoy milk\noat milk\ny")]
+    // The same line, but other words of it: one line with both changes.
+    [InlineData("Dinner at 7", "Dinner at 8", "Dinner at 7, bring wine", "Dinner at 8, bring wine")]
+    [InlineData("x\nCall Bob at 5\ny", "x\nCall Ann at 5\ny", "x\nCall Bob at 6\ny", "x\nCall Ann at 6\ny")]
+    [InlineData("milk", "oat milk", "milk and eggs", "oat milk and eggs")]
+    [InlineData("Call Bob at 5", "Call Ann at 5", "Call Ann at 6", "Call Ann at 6")]
+    [InlineData("go 😀 now", "go 😁 now", "go 😀 later", "go 😁 later")]
+    // Two lines next to each other, each side changing words in both.
+    [InlineData("a one\nb two", "A one\nB two", "a 1\nb 2", "A 1\nB 2")]
+    // One corrects or removes lines while the other writes between them: no old line comes back.
+    [InlineData("a\nb", "a\nnew\nb", "a1\nb1", "a1\nnew\nb1")]
+    [InlineData("a\nb", "a\nnew\nb", "a1", "a1\nnew")]
+    [InlineData("a\nb", "a\nnew\nb", null, "new")]
+    [InlineData("a\nb\nc", "c", "a\nb1\nc", "b1\nc")]
+    // One removes the word the other wrote next to: nothing written is lost.
+    [InlineData("Buy milk", "Buy", "Buy milk and eggs", "Buy milk and eggs")]
+    [InlineData("Dinner at 7", "Dinner at 8", "Dinner at 9", "Dinner at 9\nDinner at 8")]
     // Unless one of them holds the other whole.
     [InlineData("he", "hello", "hel", "hello")]
     // Both add at the same place, or into an empty note.
@@ -27,7 +43,7 @@ public sealed class TextMergeTests
     // Cleared by one while the other writes: what was written stays.
     [InlineData("a", "", "a and b", "a and b")]
     [InlineData("a\nb", "", "a\nb", null)]
-    public void Merges(string before, string mine, string current, string? expected) =>
+    public void Merges(string before, string mine, string? current, string? expected) =>
         Assert.Equal(expected, TextMerge.Merge(before, mine, current));
 
     /// <summary>

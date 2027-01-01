@@ -54,6 +54,12 @@ public sealed class NoteContentWriter(AppDbContext db)
         }
     }
 
+    /// <summary>
+    /// How long an edit's id is remembered. A client resends within seconds of being back online, but it
+    /// may have been offline for weeks with the first try already made.
+    /// </summary>
+    private static readonly TimeSpan EditMemory = TimeSpan.FromDays(60);
+
     /// <summary>Shared by notes whose ids fall together, which costs a moment's wait at worst.</summary>
     private static readonly SemaphoreSlim[] Turns =
         Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
@@ -85,6 +91,17 @@ public sealed class NoteContentWriter(AppDbContext db)
             .Include(n => n.ChecklistItems)
             .FirstOrDefaultAsync();
         if (note is null) return NoteContentWriteResult.NotFound;
+
+        if (dto.EditId is { } editId)
+        {
+            if (await db.AppliedEdits.AnyAsync(e => e.NoteId == id && e.EditId == editId))
+                return NoteContentWriteResult.Saved;
+
+            var now = DateTime.UtcNow;
+            await db.AppliedEdits.Where(e => e.NoteId == id && e.AppliedAtUtc < now - EditMemory).ExecuteDeleteAsync();
+            // Saved with the edit itself, below: both or neither.
+            db.AppliedEdits.Add(new AppliedEdit { NoteId = id, EditId = editId, AppliedAtUtc = now });
+        }
 
         // Background is the exception: an update without fields leaves it alone, since an app that
         // predates it never sends one (see UpdateNoteDto.Fields).

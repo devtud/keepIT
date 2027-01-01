@@ -1,5 +1,6 @@
 import type { ChecklistItemDto, NoteField, NoteType, UpdateNoteDto } from '../../api/types';
 import { asSaveError, SaveError } from '../../lib/apiError';
+import { newUuid } from '../../lib/uuid';
 import { indentOf, rowsToSave } from './checklist';
 import { mergeChecklist } from './checklistMerge';
 
@@ -118,6 +119,13 @@ export class DraftSaver {
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** Save what is left as soon as the running save is done, without another pause. */
   private hurry = false;
+  /**
+   * A save whose answer never came. The server may have it or not, so before anything else it is sent
+   * again exactly as it was, under the same id, which the server writes once. Building the next save on
+   * the old base instead would have the server merge what it already has with itself: a word corrected
+   * meanwhile then showed in both spellings.
+   */
+  private unanswered: { sent: NoteDraft; fields: NoteField[]; update: UpdateNoteDto } | null = null;
   /** The server's time of the last save: an older copy of the note must not come back in. */
   private confirmedAt = 0;
 
@@ -159,6 +167,7 @@ export class DraftSaver {
   /** Stops trying: the user gave the draft up. */
   discard(): void {
     clearTimeout(this.timer);
+    this.unanswered = null;
     this.publish({ draft: this.base, error: null });
   }
 
@@ -175,9 +184,10 @@ export class DraftSaver {
     clearTimeout(this.timer);
     if (this.state.saving || !this.state.dirty) return;
     this.hurry = false;
-    const sent = this.state.draft;
+    const again = this.unanswered;
+    const sent = again?.sent ?? this.state.draft;
     const base = this.base;
-    const fields = changedFields(sent, base);
+    const fields = again?.fields ?? changedFields(sent, base);
 
     let error: SaveError | null = null;
     this.publish({ saving: true });
@@ -186,13 +196,21 @@ export class DraftSaver {
         const over = (sent.body.trim().length - MAX_BODY).toLocaleString('en');
         throw new SaveError(`This note is too long to save: ${over} characters over the limit of 100,000.`, 'refused');
       }
-      if (fields.length > 0) this.confirm(sent, fields, await this.transport.content(updateOf(sent, base, fields)));
+      if (fields.length > 0) {
+        const update = again?.update ?? { ...updateOf(sent, base, fields), editId: newUuid() };
+        this.unanswered = { sent, fields, update };
+        const note = await this.transport.content(update);
+        this.unanswered = null;
+        this.confirm(sent, fields, note);
+      }
       if (listsKey(sent.listIds) !== listsKey(base.listIds)) {
         await this.transport.lists?.(sent.listIds);
         this.base = { ...this.base, listIds: sent.listIds };
       }
     } catch (e) {
       error = asSaveError(e);
+      // Refused is an answer: the server doesn't have it.
+      if (error.kind !== 'unreachable') this.unanswered = null;
     }
 
     this.publish({ saving: false, error, saved: this.state.saved || !error });
@@ -261,7 +279,7 @@ export class DraftSaver {
 
   private publish(change: Partial<DraftState>): void {
     const next = { ...this.state, ...change };
-    next.dirty = isDirty(next.draft, this.base);
+    next.dirty = this.unanswered !== null || isDirty(next.draft, this.base);
     if (!next.dirty) next.error = null;
     this.state = next;
     for (const listener of [...this.listeners]) listener();

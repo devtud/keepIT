@@ -56,6 +56,14 @@ public class UpdateNoteDto
     public List<ChecklistItemDto>? ChecklistBase { get; set; }
 
     /// <summary>
+    /// An id the client made up for this edit. The server applies an edit once: when the answer got lost
+    /// and the client sends the same edit again, under the same id, nothing more is written and the
+    /// answer is the note as it is now. Without one, a resend is merged a second time, which brings back
+    /// what someone else removed in between.
+    /// </summary>
+    public Guid? EditId { get; set; }
+
+    /// <summary>
     /// Which of the fields above this update sets; the rest keep what the note has now. Null sets
     /// them all, as an update always did. An edit made offline replays long after it was made, and
     /// sending the whole note then undid whatever had changed meanwhile in the parts it never
