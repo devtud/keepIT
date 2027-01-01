@@ -149,10 +149,18 @@ export function SettingsPage() {
             )}
 
             {active === 'security' && !user?.hasPassword && (
-              <SettingCard
-                title="Single sign-on"
-                description="You sign in through your sign-in service, which also holds your password and two-factor settings. keepIT has neither."
-              />
+              <div className="space-y-6">
+                <SettingCard
+                  title="Single sign-on"
+                  description="You sign in through your sign-in service, which also holds your password and two-factor settings. keepIT has neither."
+                />
+                <SettingCard
+                  title="Delete account"
+                  description="Delete your account and everything in it from this server, for good. What goes:"
+                >
+                  <DeleteAccountForm />
+                </SettingCard>
+              </div>
             )}
 
             {active === 'security' && user?.hasPassword && (

@@ -9,11 +9,13 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -63,6 +65,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -73,8 +76,10 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -87,6 +92,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,6 +109,7 @@ import org.hyperstarit.keepitapp.data.dragSlot
 import org.hyperstarit.keepitapp.data.draggedAmong
 import org.hyperstarit.keepitapp.data.draggedWith
 import org.hyperstarit.keepitapp.data.dropAt
+import org.hyperstarit.keepitapp.data.edgeScroll
 import org.hyperstarit.keepitapp.data.insertionIndexAfter
 import org.hyperstarit.keepitapp.data.isEnterTyped
 import org.hyperstarit.keepitapp.data.newChecklistRowId
@@ -117,10 +124,10 @@ import org.hyperstarit.keepitapp.ui.theme.KeepItColors
 import org.hyperstarit.keepitapp.ui.theme.noteSp
 
 /** How far a sub-item stands in from its parent. */
-internal val CHECKLIST_INDENT = 24.dp
+private val CHECKLIST_INDENT = 24.dp
 
 /** How far to the side a row is dragged before it nests or un-nests. */
-internal val CHECKLIST_NEST_THRESHOLD = 28.dp
+private val CHECKLIST_NEST_THRESHOLD = 28.dp
 
 /** A one-line row, and the controls in it. It grows with the text size and with each line of text. */
 private val ROW_HEIGHT = 40.dp
@@ -166,8 +173,12 @@ internal class EditableItem(
     }
 }
 
+/** How near the top or bottom a row is held for the note to scroll, and how fast it then goes. */
+private val SCROLL_EDGE = 64.dp
+private val SCROLL_PER_SECOND = 700.dp
+
 /** A row being dragged by its handle; [id] and the keys below are [EditableItem.localId]s. */
-internal class RowDrag(val id: Long) {
+internal class RowDrag(val id: Long, val grabbedAt: Float) {
     /** How far the finger has gone down (or up) and to the side. */
     var down by mutableFloatStateOf(0f)
     var across = 0f
@@ -199,9 +210,17 @@ internal class RowSettling(val id: Long, val block: Set<Long>, x: Float, y: Floa
  */
 internal class ChecklistState(
     private val scope: CoroutineScope,
-    private val indentPx: Float,
-    private val nestThresholdPx: Float,
+    private val scroll: ScrollState,
+    density: Density,
 ) {
+    private val indentPx = with(density) { CHECKLIST_INDENT.toPx() }
+    private val nestThresholdPx = with(density) { CHECKLIST_NEST_THRESHOLD.toPx() }
+    private val scrollEdgePx = with(density) { SCROLL_EDGE.toPx() }
+    private val scrollPerSecondPx = with(density) { SCROLL_PER_SECOND.toPx() }
+
+    /** What is on show of the note, in the window: between the top bar and the tools or keyboard. */
+    var viewport = Rect.Zero
+
     val items = mutableStateListOf<EditableItem>()
 
     /** Whether rows may be nested: an older server would flatten them on the next save. */
@@ -230,6 +249,7 @@ internal class ChecklistState(
 
     /** Where each row on show rests in its column, top and bottom, wherever a drag draws it. */
     private val spans = HashMap<Long, ClosedFloatingPointRange<Float>>()
+    private val places = HashMap<Long, LayoutCoordinates>()
 
     val isFull: Boolean get() = items.size >= NoteLimits.CHECKLIST_ITEMS
 
@@ -363,21 +383,44 @@ internal class ChecklistState(
         val top: Float,
     )
 
-    fun rowPlaced(item: EditableItem, top: Float, height: Int) {
-        spans[item.localId] = top..(top + height)
+    fun rowPlaced(item: EditableItem, place: LayoutCoordinates) {
+        val top = place.positionInParent().y
+        spans[item.localId] = top..(top + place.size.height)
+        places[item.localId] = place
     }
 
     /** The row left the screen. One being dragged (someone else deleted it) is let go of. */
     fun rowGone(item: EditableItem) {
         spans.remove(item.localId)
+        places.remove(item.localId)
         if (drag?.id == item.localId) drag = null
     }
 
-    fun startDrag(item: EditableItem) {
+    /** [grabbedAt] is how far below the row's top the finger is. */
+    fun startDrag(item: EditableItem, grabbedAt: Float) {
         typing = null
         settling = null
-        drag = RowDrag(item.localId)
+        val dragged = RowDrag(item.localId, grabbedAt)
+        drag = dragged
         dragBy(Offset.Zero)
+        scope.launch { scrollAtEdges(dragged) }
+    }
+
+    /** Scrolls the note for as long as the row is held near the top or the bottom of it. */
+    private suspend fun scrollAtEdges(dragged: RowDrag) {
+        var last = withFrameNanos { it }
+        while (drag === dragged) {
+            val now = withFrameNanos { it }
+            val seconds = (now - last) / 1_000_000_000f
+            last = now
+            val place = places[dragged.id]?.takeIf { it.isAttached } ?: continue
+            val finger = place.positionInRoot().y + dragged.down + dragged.grabbedAt
+            val speed = edgeScroll(finger, viewport.top, viewport.bottom, scrollEdgePx)
+            if (speed == 0f) continue
+            val scrolled = scroll.scrollBy(speed * scrollPerSecondPx * seconds)
+            // The finger didn't move but the rows did, so the one it holds goes on by as much.
+            if (drag === dragged && scrolled != 0f) dragBy(Offset(0f, scrolled))
+        }
     }
 
     fun dragBy(amount: Offset) {
@@ -604,7 +647,7 @@ private fun ChecklistRow(
     Column(
         modifier = Modifier
             // Outside the layer, so that it tells where the row rests and not where it is drawn.
-            .onGloballyPositioned { state.rowPlaced(item, it.positionInParent().y, it.size.height) }
+            .onGloballyPositioned { state.rowPlaced(item, it) }
             .zIndex(if (lifted) 1f else 0f)
             .graphicsLayer {
                 translationY = when {
@@ -638,7 +681,7 @@ private fun ChecklistRow(
                             .size(width = HANDLE_WIDTH, height = rowHeight)
                             .pointerInput(state, item) {
                                 detectDragGestures(
-                                    onDragStart = { state.startDrag(item) },
+                                    onDragStart = { state.startDrag(item, grabbedAt = it.y) },
                                     onDrag = { change, amount ->
                                         change.consume()
                                         state.dragBy(amount)

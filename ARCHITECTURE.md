@@ -330,7 +330,9 @@ the API issues tokens.
 - `POST /delete-account` — deletes the caller's account and everything it owns
   (`DeleteAccountRequestDto`). The password is asked for again (a wrong one is a 400
   ValidationProblem under `Password`, and nothing is touched), so a device left signed in or a
-  stolen access token can't erase an account. `AccountDeletionService` does the work in one
+  stolen access token can't erase an account. An account without one, from single sign-on, sends its
+  address in `confirmEmail` instead: that stops a slip, not a thief, who could delete every note
+  through the API anyway. `AccountDeletionService` does the work in one
   transaction: most of it is the cascade from the user row (owned notes with their checklists,
   media rows, shares and every collaborator's view of them; lists, settings, inbox, refresh
   tokens; the user's own state on notes shared with them). What doesn't cascade is done first:

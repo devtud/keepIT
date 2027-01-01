@@ -14,14 +14,16 @@ app. Earlier versions are on the [releases page](https://github.com/Richy1989/ke
 ### 🔧 Improvements
 
 - Checklists in the Android app: a long item wraps onto more lines instead of scrolling sideways, the
-  other items make room while you drag one, and the rows stand closer together. Drag an item to the
-  right to nest it under the one above, to the left to take it out again; it now keeps its level when
-  you only move it up or down.
+  other items make room while you drag one, the list scrolls when you hold it near the edge, and the
+  rows stand closer together. Drag an item to the right to nest it under the one above, to the left to
+  take it out again; it now keeps its level when you only move it up or down.
 - Lists in a text note can be nested: two new formatting buttons move the item you are in (or all
   selected ones) in and out, with what is nested under it, and put the numbers in order. Enter on an
   empty nested item moves it out one level. Web and Android.
 - In the Android editor each paragraph has a gap below it, headings stand clear of the text above, and
   nested items are clearly set in.
+- An account from single sign-on can be deleted in Settings, by typing its email address. Web and
+  Android; needs the updated server.
 - The Android app asks for the server first, then shows the ways to sign in that it offers.
 - Much less data: a change to a note makes other devices fetch that note, not all of them. With 200
   notes, about 1 kB instead of 380 kB each time, and answers are compressed. Web and Android; both need

@@ -29,14 +29,15 @@ export function useChangePassword() {
 }
 
 /**
- * Deletes the signed-in user's account and everything they own. The password goes with it; a
- * wrong one comes back as a 400 whose message the caller shows. Once it succeeds the server has
+ * Deletes the signed-in user's account and everything they own. The password goes with it, or the
+ * email address for an account without one; a wrong one comes back as a 400 whose message the
+ * caller shows. Once it succeeds the server has
  * ended every session and cleared the refresh cookie, so the caller only drops the local session.
  */
 export function useDeleteAccount() {
   return useMutation({
-    mutationFn: async (password: string) => {
-      const { error, response } = await api.POST('/api/auth/delete-account', { body: { password } });
+    mutationFn: async (proof: { password: string } | { confirmEmail: string }) => {
+      const { error, response } = await api.POST('/api/auth/delete-account', { body: proof });
       if (error || !response.ok) throw error ?? new Error('Could not delete the account.');
     },
   });

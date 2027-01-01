@@ -154,7 +154,7 @@ data class ChangePasswordRequestDto(
 
 /** Deletes the signed-in user's account; the password is asked for again. */
 @Serializable
-data class DeleteAccountRequestDto(val password: String)
+data class DeleteAccountRequestDto(val password: String? = null, val confirmEmail: String? = null)
 
 /**
  * What this device has, or wants to know about (`POST api/sync`); exactly one of the two. [have]: each

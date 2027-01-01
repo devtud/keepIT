@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -149,8 +150,7 @@ fun AccountSettingsScreen(
             )
         }
 
-        // The server asks for the password again to delete an account, so one without can't yet.
-        if (user.hasPassword) SettingsGroup {
+        SettingsGroup {
             val error = MaterialTheme.colorScheme.error
             SettingsRow(
                 icon = Icons.Outlined.DeleteForever,
@@ -163,8 +163,13 @@ fun AccountSettingsScreen(
         }
     }
 
-    if (deletingAccount) {
-        DeleteAccountDialog(container = container, onDismiss = { deletingAccount = false })
+    if (deletingAccount && user != null) {
+        DeleteAccountDialog(
+            container = container,
+            // Null when there is a password to ask for.
+            emailToType = user.email.takeUnless { user.hasPassword },
+            onDismiss = { deletingAccount = false },
+        )
     }
 
     if (editingName && user != null) {
@@ -277,21 +282,27 @@ private fun DisplayNameDialog(container: AppContainer, current: String, email: S
  * and signs out, which lands on the sign-in screen; this dialog goes with the page.
  *
  * Asking for the password again is the confirmation: a phone left unlocked can't be used to erase
- * someone's notes with two taps. The web asks the same, in its Security section.
+ * someone's notes with two taps. An account from single sign-on has none, so its address is typed
+ * instead ([emailToType]). The web asks the same, in its Security section.
  */
 @Composable
-private fun DeleteAccountDialog(container: AppContainer, onDismiss: () -> Unit) {
+private fun DeleteAccountDialog(container: AppContainer, emailToType: String?, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var password by remember { mutableStateOf("") }
+    var proof by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun delete() {
-        if (busy || password.isEmpty()) return
+        if (busy || proof.isBlank()) return
         error = null
         busy = true
         scope.launch {
-            container.session.deleteAccount(password).onFailure { e ->
+            val result = if (emailToType == null) {
+                container.session.deleteAccount(password = proof)
+            } else {
+                container.session.deleteAccount(confirmEmail = proof)
+            }
+            result.onFailure { e ->
                 error = when {
                     e is IOException -> "Can't reach your server. Deleting an account needs a connection."
                     else -> apiErrorMessage(e, "Could not delete the account.")
@@ -322,12 +333,15 @@ private fun DeleteAccountDialog(container: AppContainer, onDismiss: () -> Unit) 
                     modifier = Modifier.padding(top = 8.dp),
                 )
                 OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("Password") },
+                    value = proof,
+                    onValueChange = { proof = it },
+                    label = { Text(if (emailToType == null) "Password" else "Type $emailToType") },
                     singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    visualTransformation = if (emailToType == null) PasswordVisualTransformation() else VisualTransformation.None,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (emailToType == null) KeyboardType.Password else KeyboardType.Email,
+                        imeAction = ImeAction.Done,
+                    ),
                     keyboardActions = KeyboardActions(onDone = { delete() }),
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 )
@@ -344,7 +358,7 @@ private fun DeleteAccountDialog(container: AppContainer, onDismiss: () -> Unit) 
         confirmButton = {
             Button(
                 onClick = ::delete,
-                enabled = !busy && password.isNotEmpty(),
+                enabled = !busy && proof.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
             ) {
                 if (busy) {

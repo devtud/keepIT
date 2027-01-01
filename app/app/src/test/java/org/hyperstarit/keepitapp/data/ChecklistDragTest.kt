@@ -115,6 +115,19 @@ class ChecklistDragTest {
         assertEquals(0, slotAfter(-500f))
     }
 
+    @Test
+    fun `the list scrolls when a row is held near an edge, faster the nearer`() {
+        fun speed(at: Float) = edgeScroll(at, top = 100f, bottom = 900f, edge = 50f)
+
+        assertEquals(0f, speed(500f), 0f)
+        assertEquals(0f, speed(150f), 0f)
+        assertEquals(-0.5f, speed(125f), 0.001f)
+        assertEquals(-1f, speed(20f), 0f)
+        assertEquals(0.5f, speed(875f), 0.001f)
+        assertEquals(1f, speed(2000f), 0f)
+        assertEquals(0f, edgeScroll(10f, top = 0f, bottom = 60f, edge = 50f), 0f)
+    }
+
     /** What the drag showed is what the list is once let go, whatever the list and the drag. */
     @Test
     fun `the list after a drop is the one the drag showed`() {

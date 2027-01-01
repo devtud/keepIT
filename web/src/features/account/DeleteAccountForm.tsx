@@ -7,21 +7,23 @@ import { apiErrorMessage } from '../../lib/apiError';
 /**
  * Deletes the account, in two steps: the password, then a confirmation that says it can't be
  * undone. Asking for the password again means a computer left signed in can't be used to erase
- * someone's notes. Once the server has deleted the account, this device signs out, which lands on
+ * someone's notes. An account from single sign-on has none, so its email address is typed instead,
+ * which at least can't happen by accident. Once the server has deleted the account, this device signs out, which lands on
  * the sign-in page.
  */
 export function DeleteAccountForm() {
-  const { logout } = useAuth();
+  const { logout, user } = useAuth();
+  const hasPassword = user?.hasPassword ?? true;
   const remove = useDeleteAccount();
-  const [password, setPassword] = useState('');
+  const [proof, setProof] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!password) {
-      setError('Enter your password to delete your account.');
+    if (!proof.trim()) {
+      setError(`Enter your ${hasPassword ? 'password' : 'email address'} to delete your account.`);
       return;
     }
     setConfirming(true);
@@ -29,7 +31,7 @@ export function DeleteAccountForm() {
 
   async function onConfirm() {
     try {
-      await remove.mutateAsync(password);
+      await remove.mutateAsync(hasPassword ? { password: proof } : { confirmEmail: proof });
       setConfirming(false);
       await logout();
     } catch (err) {
@@ -52,12 +54,14 @@ export function DeleteAccountForm() {
       </p>
 
       <label className="block">
-        <span className="mb-1 block text-xs font-medium text-text-muted">Password</span>
+        <span className="mb-1 block text-xs font-medium text-text-muted">
+          {hasPassword ? 'Password' : `Type ${user?.email} to confirm`}
+        </span>
         <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          autoComplete="current-password"
+          type={hasPassword ? 'password' : 'email'}
+          value={proof}
+          onChange={(e) => setProof(e.target.value)}
+          autoComplete={hasPassword ? 'current-password' : 'off'}
           className="focus-ring w-full max-w-sm rounded-lg border border-border-strong bg-canvas px-3 py-2 text-sm text-text placeholder:text-text-faint"
         />
       </label>

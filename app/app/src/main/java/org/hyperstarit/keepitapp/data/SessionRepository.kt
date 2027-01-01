@@ -172,7 +172,8 @@ class SessionRepository(private val client: ApiClient, private val mode: AppMode
         }
 
     /**
-     * Deletes the account on the server, then everything of it on this phone. Online only, like
+     * With the [password], or for an account without one (single sign-on) its [confirmEmail] address,
+     * deletes the account on the server, then everything of it on this phone. Online only, like
      * [changePassword]; nothing changes anywhere unless the server has deleted the account.
      *
      * The local wipe is [logout]'s without its flush: queued changes would only be refused by a
@@ -180,8 +181,8 @@ class SessionRepository(private val client: ApiClient, private val mode: AppMode
      * just asked to have deleted. [onAccountDeleted] clears the widget as well, since the notes it
      * shows no longer exist anywhere.
      */
-    suspend fun deleteAccount(password: String): Result<Unit> {
-        val result = resultUnlessCancelled { client.api.deleteAccount(DeleteAccountRequestDto(password)) }
+    suspend fun deleteAccount(password: String? = null, confirmEmail: String? = null): Result<Unit> {
+        val result = resultUnlessCancelled { client.api.deleteAccount(DeleteAccountRequestDto(password, confirmEmail)) }
         if (result.isSuccess) {
             withContext(NonCancellable) {
                 runCatching { onAccountDeleted?.invoke() }

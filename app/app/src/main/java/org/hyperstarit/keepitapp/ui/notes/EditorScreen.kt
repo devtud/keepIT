@@ -65,6 +65,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
@@ -170,9 +172,8 @@ fun EditorScreen(
     var color by remember { mutableStateOf<String?>(null) }
     var background by remember { mutableStateOf<String?>(null) }
     val density = LocalDensity.current
-    val checklist = remember {
-        with(density) { ChecklistState(scope, CHECKLIST_INDENT.toPx(), CHECKLIST_NEST_THRESHOLD.toPx()) }
-    }
+    val bodyScroll = rememberScrollState()
+    val checklist = remember { ChecklistState(scope, bodyScroll, density) }
     SideEffect { checklist.canNest = canNest }
     val items = checklist.items
     var listIds by remember { mutableStateOf(setOf<String>()) }
@@ -777,11 +778,11 @@ fun EditorScreen(
             return@Scaffold
         }
 
-        val bodyScroll = rememberScrollState()
         Column(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
+                .onGloballyPositioned { checklist.viewport = it.boundsInRoot() }
                 // Before the scroll, so it fills the screen; moved by it, so it scrolls with the text.
                 .noteBackground(background, swatch, scrolledBy = { bodyScroll.value })
                 .verticalScroll(bodyScroll)

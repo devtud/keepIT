@@ -87,6 +87,35 @@ public sealed class OidcTests
         Assert.Equal(user.GetProperty("id").GetString(), (await UserAsync(other)).GetProperty("id").GetString());
     }
 
+    [Fact]
+    public async Task An_account_without_a_password_is_deleted_by_typing_its_email()
+    {
+        using var provider = new FakeOidcProvider();
+        await using var api = provider.Host(("Auth:PasswordLogin", "false"));
+        var session = await ExchangeAsync(Browser(api), await AppCodeAsync(api, provider), Verifier);
+        var app = Browser(api);
+        app.DefaultRequestHeaders.Authorization = new("Bearer",
+            (await session.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString());
+
+        // Nothing, somebody else's address, and a password it doesn't have: none of them will do.
+        foreach (var body in new object[] { new { }, new { confirmEmail = "bob@example.com" }, new { password = Password } })
+        {
+            var refused = await app.PostAsJsonAsync("/api/auth/delete-account", body);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+            Assert.Contains("email address", await refused.Content.ReadAsStringAsync());
+        }
+        Assert.Equal(HttpStatusCode.OK, (await app.GetAsync("/api/auth/me")).StatusCode);
+
+        var deleted = await app.PostAsJsonAsync("/api/auth/delete-account", new { confirmEmail = " ADA@example.com " });
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.GetAsync("/api/auth/me")).StatusCode);
+
+        // Signing in again starts afresh, with an empty account.
+        var browser = Browser(api);
+        Assert.Equal("https://notes.test/", await SignInAsync(browser, provider));
+        Assert.Equal("ada@example.com", (await UserAsync(browser)).GetProperty("email").GetString());
+    }
+
     /// <summary>A sign-in the app started, up to the code in the link that opens it again.</summary>
     private static async Task<string> AppCodeAsync(KeepItApiFactory api, FakeOidcProvider provider)
     {

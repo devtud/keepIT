@@ -110,6 +110,20 @@ public sealed class AccountDeletionTests
     }
 
     [Fact]
+    public async Task An_account_with_a_password_is_not_deleted_by_its_email()
+    {
+        using var api = new KeepItApiFactory();
+        var email = $"user-{Guid.NewGuid():N}@example.com";
+        using var client = await api.CreateSignedInClientAsync(email);
+
+        var response = await client.PostAsJsonAsync("/api/auth/delete-account", new { confirmEmail = email });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("Enter your password", await response.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/auth/me")).StatusCode);
+    }
+
+    [Fact]
     public async Task Deleting_needs_a_signed_in_user()
     {
         using var api = new KeepItApiFactory();

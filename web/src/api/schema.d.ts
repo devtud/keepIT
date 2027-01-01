@@ -2234,7 +2234,8 @@ export interface components {
             role: components["schemas"]["NoteRole"];
         };
         DeleteAccountRequestDto: {
-            password: string;
+            password?: null | string;
+            confirmEmail?: null | string;
         };
         EmailStatusDto: {
             smtpConfigured: boolean;

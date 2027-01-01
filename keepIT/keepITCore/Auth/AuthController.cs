@@ -544,13 +544,14 @@ public class AuthController : ControllerBase
     /// Deletes the signed-in user's account and everything it owns: their notes with every photo
     /// and recording, their lists, settings, inbox, profile picture and sign-in sessions. From notes
     /// shared with them they are removed, and the owners keep those notes. The password is asked for
-    /// again, so neither a device left signed in nor a stolen access token can do this alone. See
+    /// again, so neither a device left signed in nor a stolen access token can do this alone; an
+    /// account without one confirms with its email address. See
     /// <see cref="AccountDeletionService"/> for what goes and who is told.
     /// </summary>
-    /// <param name="dto">The account's current password.</param>
+    /// <param name="dto">The account's current password, or its email address if it has none.</param>
     /// <param name="deletion">The service that does the work.</param>
-    /// <returns>204 with the refresh cookie cleared, 400 if the password is wrong, or 401 if
-    /// unauthenticated.</returns>
+    /// <returns>204 with the refresh cookie cleared, 400 if the password or the address is wrong, or
+    /// 401 if unauthenticated.</returns>
     [HttpPost("delete-account")]
     [Authorize]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
@@ -564,13 +565,25 @@ public class AuthController : ControllerBase
         if (user is null)
             return Unauthorized();
 
-        var check = await _userManager.CheckPasswordCountedAsync(user, dto.Password);
-        if (check != PasswordCheckResult.Right)
+        if (user.PasswordHash is null)
         {
-            ModelState.AddModelError(nameof(dto.Password),
-                check == PasswordCheckResult.LockedOut ? PasswordCheck.LockedOutMessage : "That password isn't right.");
-            return ValidationProblem(ModelState);
+            if (string.IsNullOrWhiteSpace(dto.ConfirmEmail)
+                || _userManager.NormalizeEmail(dto.ConfirmEmail.Trim()) != user.NormalizedEmail)
+                ModelState.AddModelError(nameof(dto.ConfirmEmail), "Type your account's email address to delete it.");
         }
+        else if (string.IsNullOrEmpty(dto.Password))
+        {
+            ModelState.AddModelError(nameof(dto.Password), "Enter your password to delete your account.");
+        }
+        else
+        {
+            var check = await _userManager.CheckPasswordCountedAsync(user, dto.Password);
+            if (check != PasswordCheckResult.Right)
+                ModelState.AddModelError(nameof(dto.Password),
+                    check == PasswordCheckResult.LockedOut ? PasswordCheck.LockedOutMessage : "That password isn't right.");
+        }
+        if (!ModelState.IsValid)
+            return ValidationProblem(ModelState);
 
         if (!await deletion.DeleteAsync(user, HttpContext.RequestAborted))
             return Problem("The account could not be deleted. Nothing was changed.");

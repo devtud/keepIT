@@ -38,6 +38,19 @@ fun dragSlot(origin: Int, top: Float, bottom: Float, middles: List<Float>): Int 
     return slot
 }
 
+/**
+ * How fast the list scrolls while a row is held at [at], between the [top] and [bottom] of what is
+ * on show: 0 away from the edges, and from there up to 1 (down) or -1 (up) at the edge and past it.
+ * [edge] is how far from an edge it starts.
+ */
+fun edgeScroll(at: Float, top: Float, bottom: Float, edge: Float): Float = when {
+    // Too little on show to tell one edge from the other.
+    bottom - top < 2 * edge -> 0f
+    at < top + edge -> -((top + edge - at) / edge).coerceAtMost(1f)
+    at > bottom - edge -> ((at - bottom + edge) / edge).coerceAtMost(1f)
+    else -> 0f
+}
+
 /** The top-level row [index] belongs to: itself, or the parent above it. */
 private fun List<ChecklistItemDto>.headOf(index: Int): Int =
     if (this[index].indentLevel() == 0) index else parentIndexOf(index).coerceAtLeast(0)

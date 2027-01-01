@@ -265,6 +265,16 @@ jobs:
         run: |
           ./gradlew :app:assembleRelease --no-daemon
           [ -z "$KEYSTORE_PATH" ] || cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/keepit-$VERSION_NAME.apk"
+      - name: Keep the APK small
+        # 7.1 MB when this was added. One that grows past the limit has most likely taken in a library
+        # with more in it than we use: look at that first, and raise the limit when it is worth it.
+        if: ${{ !cancelled() }}
+        env:
+          LIMIT: 7500000
+        run: |
+          SIZE=$(stat -c %s app/build/outputs/apk/release/*.apk | sort -n | tail -1)
+          echo "APK: $SIZE bytes of $LIMIT" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$SIZE" -le "$LIMIT" ] || { echo "::error::The APK is $SIZE bytes, over the limit of $LIMIT."; exit 1; }
       - name: Offer the APK for testing
         id: apk
         if: ${{ !cancelled() && env.KEYSTORE_PATH != '' }}
