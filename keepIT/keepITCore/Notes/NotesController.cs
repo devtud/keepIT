@@ -94,13 +94,7 @@ public class NotesController : ControllerBase
         // One query per collection, all seeing the same moment (see ReadSnapshot).
         await using var snapshot = await _db.BeginReadSnapshotAsync();
         var states = await query
-            .AsSplitQuery()
-            .Include(us => us.Note).ThenInclude(n => n.ChecklistItems)
-            .Include(us => us.Note).ThenInclude(n => n.NoteLists.Where(nl => nl.UserId == callerId))
-            .Include(us => us.Note).ThenInclude(n => n.NoteShares).ThenInclude(s => s.Grantee)
-            .Include(us => us.Note).ThenInclude(n => n.Owner)
-            .Include(us => us.Note).ThenInclude(n => n.Reminders.Where(r => r.UserId == callerId))
-            .Include(us => us.Note).ThenInclude(n => n.Media)
+            .WithNotesAsSeenBy(callerId.Value)
             .OrderByDescending(us => us.IsPinned)
             .ThenByDescending(us => us.Note.UpdatedAtUtc)
             .ToListAsync();
@@ -211,7 +205,7 @@ public class NotesController : ControllerBase
             if (await LoadOwnDtoAsync(note.Id, ownerId.Value) is not { } first) throw;
             return CreatedAtAction(nameof(GetNote), new { id = note.Id }, first);
         }
-        await _notifier.NotifyAsync(ownerId.Value, RealtimeResources.Notes, RealtimeResources.Lists);
+        await _notifier.NotifyNotesAsync(ownerId.Value, [note.Id], RealtimeResources.Lists);
 
         var created = await LoadDtoAsync(note.Id, ownerId.Value);
         return CreatedAtAction(nameof(GetNote), new { id = note.Id }, created);
@@ -262,7 +256,7 @@ public class NotesController : ControllerBase
         }
 
         // Content is shared: fan the change out to the owner and every collaborator.
-        await NotifyRecipientsAsync(id, RealtimeResources.Notes);
+        await NotifyRecipientsAsync(id);
         return Ok((await LoadDtoAsync(id, callerId.Value))!);
     }
 
@@ -296,7 +290,7 @@ public class NotesController : ControllerBase
 
         await _db.SaveChangesAsync();
         // Per-user view state: only the caller's own devices need to resync.
-        await _notifier.NotifyAsync(callerId.Value, RealtimeResources.Notes, RealtimeResources.Lists);
+        await _notifier.NotifyNotesAsync(callerId.Value, [id], RealtimeResources.Lists);
         return Ok((await LoadDtoAsync(id, callerId.Value))!);
     }
 
@@ -330,7 +324,7 @@ public class NotesController : ControllerBase
 
         await _db.SaveChangesAsync();
         // Per-user order: only the caller's own devices need to resync.
-        await _notifier.NotifyAsync(callerId.Value, RealtimeResources.Notes);
+        await _notifier.NotifyNotesAsync(callerId.Value, [id]);
         return Ok((await LoadDtoAsync(id, callerId.Value))!);
     }
 
@@ -376,7 +370,7 @@ public class NotesController : ControllerBase
 
         await _db.SaveChangesAsync();
         // Per-user state: only the caller's own devices need to resync.
-        await _notifier.NotifyAsync(callerId.Value, RealtimeResources.Notes);
+        await _notifier.NotifyNotesAsync(callerId.Value, [id]);
         return Ok((await LoadDtoAsync(id, callerId.Value))!);
     }
 
@@ -397,7 +391,7 @@ public class NotesController : ControllerBase
         {
             _db.NoteReminders.Remove(reminder);
             await _db.SaveChangesAsync();
-            await _notifier.NotifyAsync(callerId.Value, RealtimeResources.Notes);
+            await _notifier.NotifyNotesAsync(callerId.Value, [id]);
         }
 
         return Ok((await LoadDtoAsync(id, callerId.Value))!);
@@ -429,7 +423,7 @@ public class NotesController : ControllerBase
 
         await _db.SaveChangesAsync();
         // List membership is private to the caller — only their devices resync.
-        await _notifier.NotifyAsync(callerId.Value, RealtimeResources.Notes, RealtimeResources.Lists);
+        await _notifier.NotifyNotesAsync(callerId.Value, [id], RealtimeResources.Lists);
         return Ok((await LoadDtoAsync(id, callerId.Value))!);
     }
 
@@ -463,7 +457,7 @@ public class NotesController : ControllerBase
         _media.DeleteNote(note.OwnerId, note.Id);
 
         await Task.WhenAll(recipients.Select(uid =>
-            _notifier.NotifyAsync(uid, RealtimeResources.Notes, RealtimeResources.Lists)));
+            _notifier.NotifyNotesAsync(uid, [id], RealtimeResources.Lists)));
         return NoContent();
     }
 
@@ -521,20 +515,20 @@ public class NotesController : ControllerBase
 
         foreach (var note in purged) _media.DeleteNote(note.OwnerId, note.Id);
 
+        var emptied = trashed.Select(t => t.NoteId).ToList();
         await Task.WhenAll(others.Append(callerId.Value).Distinct().Select(uid =>
-            _notifier.NotifyAsync(uid, RealtimeResources.Notes, RealtimeResources.Lists)));
+            _notifier.NotifyNotesAsync(uid, emptied, RealtimeResources.Lists)));
         return NoContent();
     }
 
     // ---- helpers ----
 
-    /// <summary>Notifies the owner and every collaborator of a note that the given resources changed.</summary>
+    /// <summary>Notifies the owner and every collaborator of a note that it changed.</summary>
     /// <param name="noteId">The note whose recipients to reach.</param>
-    /// <param name="resources">The affected resource names (see <see cref="RealtimeResources"/>).</param>
-    private async Task NotifyRecipientsAsync(Guid noteId, params string[] resources)
+    private async Task NotifyRecipientsAsync(Guid noteId)
     {
         var recipients = await _access.RecipientIdsAsync(noteId);
-        await Task.WhenAll(recipients.Select(uid => _notifier.NotifyAsync(uid, resources)));
+        await Task.WhenAll(recipients.Select(uid => _notifier.NotifyNotesAsync(uid, [noteId])));
     }
 
     /// <summary>Loads a note (no tracking) and projects it for a caller, or null if they have no access.</summary>

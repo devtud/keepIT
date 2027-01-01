@@ -104,6 +104,10 @@ interface KeepItApi {
         @Query("listId") listIds: List<String>? = null,
     ): List<NoteDto>
 
+    /** What changed since this device last asked. Only from a server with [ServerFeatures.SYNC]. */
+    @POST("api/sync")
+    suspend fun sync(@Body body: SyncRequestDto): SyncDto
+
     @GET("api/notes/{id}")
     suspend fun note(@Path("id") id: String): NoteDto
 

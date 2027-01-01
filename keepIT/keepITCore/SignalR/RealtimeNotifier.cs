@@ -27,15 +27,36 @@ namespace keepITCore.SignalR
         /// <param name="userId">The owning user whose devices should refetch.</param>
         /// <param name="resources">The affected resource names (see <see cref="RealtimeResources"/>).</param>
         Task NotifyAsync(Guid userId, params string[] resources);
+
+        /// <summary>
+        /// Notifies all of <paramref name="userId"/>'s devices that these notes changed, or went. Use it
+        /// wherever the notes are known: after <see cref="NotifyAsync"/> with
+        /// <see cref="RealtimeResources.Notes"/> a device has to compare every note it has.
+        /// </summary>
+        /// <param name="userId">The user whose devices should refetch.</param>
+        /// <param name="noteIds">The notes; they may be gone, or no longer the user's.</param>
+        /// <param name="alsoChanged">Other resources that changed with them.</param>
+        Task NotifyNotesAsync(Guid userId, IReadOnlyCollection<Guid> noteIds, params string[] alsoChanged);
     }
 
     /// <inheritdoc cref="IRealtimeNotifier"/>
     public sealed class RealtimeNotifier(IHubContext<RealTimeHub, IRealTimeHub> hub) : IRealtimeNotifier
     {
-        public Task NotifyAsync(Guid userId, params string[] resources) =>
-            // Clients.User routes by our SubUserIdProvider (the JWT "sub"). This reaches every device
-            // the user has open — including the one that made the change; that device already updated
-            // optimistically, and a redundant refetch is harmless (TanStack dedupes in-flight loads).
-            hub.Clients.User(userId.ToString()).Changed(resources);
+        // Clients.User routes by our SubUserIdProvider (the JWT "sub"). This reaches every device the
+        // user has open, including the one that made the change: it covers the echo with the fetch that
+        // follows its own write.
+        public async Task NotifyAsync(Guid userId, params string[] resources)
+        {
+            var devices = hub.Clients.User(userId.ToString());
+            if (resources.Contains(RealtimeResources.Notes)) await devices.NotesChanged([]);
+            await devices.Changed(resources);
+        }
+
+        public async Task NotifyNotesAsync(Guid userId, IReadOnlyCollection<Guid> noteIds, params string[] alsoChanged)
+        {
+            var devices = hub.Clients.User(userId.ToString());
+            await devices.NotesChanged(noteIds.ToList());
+            await devices.Changed([RealtimeResources.Notes, .. alsoChanged]);
+        }
     }
 }

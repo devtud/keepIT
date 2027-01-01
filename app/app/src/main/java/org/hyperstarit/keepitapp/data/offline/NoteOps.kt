@@ -13,6 +13,7 @@ import org.hyperstarit.keepitapp.data.ReminderRecurrences
 import org.hyperstarit.keepitapp.data.UpdateNoteDto
 import org.hyperstarit.keepitapp.data.SetNoteReminderDto
 import org.hyperstarit.keepitapp.data.SortKeys
+import org.hyperstarit.keepitapp.data.SyncDto
 import org.hyperstarit.keepitapp.data.ensureUtc
 import java.time.Instant
 import java.time.LocalDateTime
@@ -438,3 +439,44 @@ fun changedFields(note: NoteDto, dto: UpdateNoteDto): List<String> = changedFiel
 )
 
 private fun List<ChecklistItemDto>.rows() = sortedBy { it.order }.map { listOf(it.id, it.text, it.isChecked, it.indent) }
+
+/** The notes a device holds, and the server's tags for those it holds exactly as they were sent. */
+data class TaggedNotes(val notes: List<NoteDto>, val tags: Map<String, String>)
+
+/**
+ * The tags still true after [before] became [after] on this device: those of notes that weren't touched.
+ * A tag says "I have this note just as you sent it", so a note changed here, in whatever way, loses its
+ * own. The server then sends it again once the change has been sent, and also when the change was
+ * refused, which is how the phone gets back to what the note really is. Notes are compared by identity:
+ * [applyOp] copies what it changes and hands on the rest.
+ */
+fun tagsAfter(before: List<NoteDto>, after: List<NoteDto>, tags: Map<String, String>): Map<String, String> {
+    if (before === after) return tags
+    val was = before.associateBy { it.id }
+    return after.filter { it.id in tags && it === was[it.id] }.associate { it.id to tags.getValue(it.id) }
+}
+
+/**
+ * [held] brought up to date with the server's [answer], with what is still queued ([pending]) laid over
+ * the notes it sent. [compared] is what the device said it had when it asked about everything, null when
+ * it asked for some notes only. A note it has but couldn't vouch for, and that the server doesn't send
+ * either, no longer exists.
+ */
+fun applySync(held: TaggedNotes, answer: SyncDto, compared: Set<String>?, pending: List<PendingOp>): TaggedNotes {
+    val sent = answer.notes.associateBy { it.note.id }
+    val gone = answer.gone.toHashSet()
+    // Notes made here and not on the server yet come back from the queue below, or are gone with it.
+    val kept = held.notes.filter { n ->
+        n.id !in sent && n.id !in gone && !PendingOp.isTempId(n.id) && (compared == null || n.id in compared)
+    }
+    // Over all of them, since a move is worked out from its neighbours. The notes kept have the queued
+    // changes already, so only the ones just sent, and the new ones, are taken from it.
+    val overlaid = applyPending(kept + answer.notes.map { it.note }, pending)
+        .filter { it.id in sent || PendingOp.isTempId(it.id) }
+    val keptIds = kept.mapTo(HashSet()) { it.id }
+    return TaggedNotes(
+        notes = kept + overlaid,
+        tags = held.tags.filterKeys { it in keptIds } +
+            overlaid.filter { it == sent[it.id]?.note }.associate { it.id to sent.getValue(it.id).tag },
+    )
+}

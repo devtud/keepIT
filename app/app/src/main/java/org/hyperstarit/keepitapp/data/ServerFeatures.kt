@@ -38,6 +38,9 @@ class ServerFeatures(context: Context, private val client: ApiClient) {
     /** Whether the server keeps a custom note order ([NOTE_ORDER]): true, false, or null while unknown. */
     val noteOrder: Boolean? get() = ServerVersions.atLeast(currentVersion(), NOTE_ORDER)
 
+    /** Whether the server answers [KeepItApi.sync] and names the notes that change: true, false, or null while unknown. */
+    val sync: Boolean? get() = ServerVersions.atLeast(currentVersion(), SYNC)
+
     /** The address last read from, and when ([SystemClock.elapsedRealtime]); null until a read succeeds. */
     @Volatile
     private var readFrom: String? = null
@@ -118,6 +121,9 @@ class ServerFeatures(context: Context, private val client: ApiClient) {
          * only latest first and says why, and queued moves are left on this device.
          */
         val NOTE_ORDER = Triple(1, 7, 0)
+
+        /** The first release that sends only what changed (`POST api/sync`, `NotesChanged`). From an older one everything is fetched. */
+        val SYNC = Triple(1, 13, 0)
     }
 }
 

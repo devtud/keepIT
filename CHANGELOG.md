@@ -14,6 +14,9 @@ app. Earlier versions are on the [releases page](https://github.com/Richy1989/ke
 ### 🔧 Improvements
 
 - The Android app asks for the server first, then shows the ways to sign in that it offers.
+- Much less data: a change to a note makes other devices fetch that note, not all of them. With 200
+  notes, about 1 kB instead of 380 kB each time, and answers are compressed. Web and Android; both need
+  the updated server.
 - Two people changing different words of one line now get one line with both changes, instead of the
   line twice.
 - Two people who each move another checklist item both keep their move. Before, the last one's order won.

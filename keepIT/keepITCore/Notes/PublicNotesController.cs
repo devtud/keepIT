@@ -152,7 +152,7 @@ public class PublicNotesController : ControllerBase
         {
             // Content is shared: the owner and every collaborator see the visitor's change live.
             var recipients = await _access.RecipientIdsAsync(link.NoteId);
-            await Task.WhenAll(recipients.Select(uid => _notifier.NotifyAsync(uid, RealtimeResources.Notes)));
+            await Task.WhenAll(recipients.Select(uid => _notifier.NotifyNotesAsync(uid, [link.NoteId])));
         }
 
         return await LoadAsync(link) is { } note ? Ok(note) : NotFound();

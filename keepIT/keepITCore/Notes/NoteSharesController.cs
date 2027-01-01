@@ -220,7 +220,7 @@ public class NoteSharesController : ControllerBase
 
         await _db.SaveChangesAsync();
         // Access is gone: the grantee's devices must drop the note from their grid.
-        await _notifier.NotifyAsync(granteeId, RealtimeResources.Notes, RealtimeResources.Lists);
+        await _notifier.NotifyNotesAsync(granteeId, [noteId], RealtimeResources.Lists);
         // And whoever is left on the note — the owner too, when a collaborator leaves — sees one
         // person fewer with access, or the note no longer shared at all.
         await NotifyMembersAsync(noteId);
@@ -238,6 +238,6 @@ public class NoteSharesController : ControllerBase
     private async Task NotifyMembersAsync(Guid noteId)
     {
         var members = await _access.RecipientIdsAsync(noteId);
-        await Task.WhenAll(members.Select(uid => _notifier.NotifyAsync(uid, RealtimeResources.Notes)));
+        await Task.WhenAll(members.Select(uid => _notifier.NotifyNotesAsync(uid, [noteId])));
     }
 }

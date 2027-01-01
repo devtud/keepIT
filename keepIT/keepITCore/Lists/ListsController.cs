@@ -48,7 +48,7 @@ public class ListsController : ControllerBase
     /// <param name="lists">The caller's lists to project.</param>
     /// <param name="ownerId">The caller.</param>
     /// <returns>The projection, still a query.</returns>
-    private static IQueryable<ListDto> Project(IQueryable<KeepList> lists, Guid ownerId) =>
+    internal static IQueryable<ListDto> Project(IQueryable<KeepList> lists, Guid ownerId) =>
         lists.AsNoTracking().Select(l => new ListDto
         {
             Id = l.Id,

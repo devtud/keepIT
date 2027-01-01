@@ -16,6 +16,13 @@ namespace keepITCore.SignalR
         /// changed rows — TanStack Query owns the data and reloads it.
         /// </summary>
         Task Changed(IReadOnlyList<string> resources);
+
+        /// <summary>
+        /// Says <em>which</em> notes changed, so a device fetches those and nothing else
+        /// (<c>POST /api/sync</c>). None named: it could be any, so the device compares them all. Sent
+        /// beside every <see cref="Changed"/> that names <c>notes</c>, which is all an older app knows.
+        /// </summary>
+        Task NotesChanged(IReadOnlyList<Guid> noteIds);
     }
 
     /// <summary>

@@ -4,6 +4,49 @@
  */
 
 export interface paths {
+    "/api/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SyncRequestDto"];
+                    "text/json": components["schemas"]["SyncRequestDto"];
+                    "application/*+json": components["schemas"]["SyncRequestDto"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["SyncDto"];
+                        "application/json": components["schemas"]["SyncDto"];
+                        "text/json": components["schemas"]["SyncDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings": {
         parameters: {
             query?: never;
@@ -2400,6 +2443,22 @@ export interface components {
         SsoExchangeRequestDto: {
             code: string;
             verifier: string;
+        };
+        SyncDto: {
+            notes: components["schemas"]["SyncedNoteDto"][];
+            gone: string[];
+            lists: components["schemas"]["ListDto"][];
+            noteOrder: string;
+        };
+        SyncedNoteDto: {
+            tag: string;
+            note: components["schemas"]["NoteDto"];
+        };
+        SyncRequestDto: {
+            have?: null | {
+                [key: string]: string;
+            };
+            only?: null | string[];
         };
         TestEmailResultDto: {
             smtpConfigured: boolean;

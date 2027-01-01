@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../api/client';
-import { NOTES_KEY } from '../queries';
+import { refreshNotes } from '../queries';
 import type { NoteMediaDto } from '../../../api/types';
 
 export const MEDIA_KEY = 'note-media';
@@ -100,9 +100,7 @@ export function useUploadNoteMedia() {
       if (error) throw new Error(typeof error === 'string' ? error : 'Failed to attach the image.');
       return data as NoteMediaDto;
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: [NOTES_KEY] });
-    },
+    onSuccess: (_d, { noteId }) => refreshNotes(qc, [noteId]),
   });
 }
 
@@ -116,8 +114,6 @@ export function useDeleteNoteMedia() {
       });
       if (error) throw new Error('Failed to remove the image.');
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: [NOTES_KEY] });
-    },
+    onSuccess: (_d, { noteId }) => refreshNotes(qc, [noteId]),
   });
 }

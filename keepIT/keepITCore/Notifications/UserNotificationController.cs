@@ -146,12 +146,12 @@ namespace keepITCore.Notifications
                     .ExecuteDeleteAsync();
             }
             // Refresh the caller's notifications (invite gone) and, on accept, their grid (new note).
-            await _notifier.NotifyAsync(callerId.Value, RealtimeResources.Notification, RealtimeResources.Notes, RealtimeResources.Lists);
+            await _notifier.NotifyNotesAsync(callerId.Value, [invite.SharedNoteId], RealtimeResources.Notification, RealtimeResources.Lists);
             // Everyone on the note sees the answer in "People with access": the owner's pending row
             // settles, and other collaborators gain one. The owner is told even if the note has gone.
             var members = (await _access.RecipientIdsAsync(invite.SharedNoteId))
                 .Append(invite.SharedByUserId).Distinct();
-            await Task.WhenAll(members.Select(uid => _notifier.NotifyAsync(uid, RealtimeResources.Notes)));
+            await Task.WhenAll(members.Select(uid => _notifier.NotifyNotesAsync(uid, [invite.SharedNoteId])));
 
             return NoContent();
         }

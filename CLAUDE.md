@@ -55,7 +55,7 @@ and the **Android app** (`app/`). They talk only over HTTP + WebSocket — never
   signature in `Service/AudioProbe.cs` *is* the validation — never trust the client's file name, and
   never accept an MPEG-4 with a video track. Recording is Android-only; the web plays back.
 - **Within 1.x the API only grows.** A 1.x app may be older than its server (F-Droid ships days after the Docker image, and phones update when they like), so never remove or rename an endpoint or a DTO field, or change what one means; add new ones beside them. Nothing before 1.0 is supported: never add code for a pre-1.0 server, cache, archive or volume.
-- **A new mutating endpoint must push realtime.** After `SaveChangesAsync`, call `IRealtimeNotifier.NotifyAsync(userId, …)` with the affected resources (`notes` / `lists` / `notification`). For a **shared** note's content, fan out to the whole recipient set (`NoteAccessService.RecipientIdsAsync`, i.e. owner + grantees); for **per-user** changes notify only the caller — mirror the existing controllers, or devices won't resync.
+- **A new mutating endpoint must push realtime.** After `SaveChangesAsync`, call `IRealtimeNotifier.NotifyNotesAsync(userId, [noteId], …)` so that devices fetch just that note, or `NotifyAsync` with the affected resources (`lists` / `notification` / …) when no note changed. Then add the change to `SyncTests.Following_the_announcements_misses_nothing`. For a **shared** note's content, fan out to the whole recipient set (`NoteAccessService.RecipientIdsAsync`, i.e. owner + grantees); for **per-user** changes notify only the caller — mirror the existing controllers, or devices won't resync.
 
 ## Android app (`app/`)
 

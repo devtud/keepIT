@@ -157,6 +157,32 @@ data class ChangePasswordRequestDto(
 data class DeleteAccountRequestDto(val password: String)
 
 /**
+ * What this device has, or wants to know about (`POST api/sync`); exactly one of the two. [have]: each
+ * note held exactly as the server sent it, with its tag; the answer is what differs. [only]: just these.
+ */
+@Serializable
+data class SyncRequestDto(
+    val have: NoteTags? = null,
+    val only: List<String>? = null,
+)
+
+/** The server's tags by note id; what a tag is made of is the server's business. */
+typealias NoteTags = Map<String, String>
+
+/** What changed: notes, ids of those that are [gone], and always all lists and the note order setting. */
+@Serializable
+data class SyncDto(
+    val notes: List<SyncedNoteDto> = emptyList(),
+    val gone: List<String> = emptyList(),
+    val lists: List<ListDto> = emptyList(),
+    val noteOrder: String = NoteOrders.UPDATED,
+)
+
+/** A note and the tag that stands for it exactly as it is here. */
+@Serializable
+data class SyncedNoteDto(val tag: String, val note: NoteDto)
+
+/**
  * Public facts about the server instance (`GET api/meta`, anonymous): its version, and how it lets
  * people in. The defaults are what a server from before single sign-on means by not saying.
  */

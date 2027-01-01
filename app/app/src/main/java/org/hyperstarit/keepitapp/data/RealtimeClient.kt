@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 class RealtimeClient(
     private val client: ApiClient,
     private val scope: CoroutineScope,
+    private val onNotesChanged: (List<String>) -> Unit,
     private val onChanged: (List<String>) -> Unit,
 ) {
     @Volatile
@@ -61,6 +62,11 @@ class RealtimeClient(
 
         connection.on("Changed", { resources: Array<String> ->
             onChanged(resources.toList())
+        }, Array<String>::class.java)
+
+        // From a server with [ServerFeatures.SYNC]: which notes changed, or none named for "any of them".
+        connection.on("NotesChanged", { noteIds: Array<String> ->
+            onNotesChanged(noteIds.toList())
         }, Array<String>::class.java)
 
         connection.onClosed { if (shouldRun) retryLater() }

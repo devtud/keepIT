@@ -28,6 +28,8 @@ data class CacheSnapshot(
      * ([PendingOp.SetNoteOrder]), so this stays null there.
      */
     val noteOrder: String? = null,
+    /** The tags of the notes held exactly as the server sent them, by note id (see [applySync]). */
+    val tags: Map<String, String> = emptyMap(),
 )
 
 /**

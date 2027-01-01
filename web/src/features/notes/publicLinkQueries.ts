@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { apiErrorMessage } from '../../lib/apiError';
-import { NOTES_KEY } from './queries';
+import { refreshNotes } from './queries';
 import type { PublicLinkDto, UpsertPublicLinkDto } from '../../api/types';
 
 /**
@@ -43,7 +43,7 @@ export function useUpsertPublicLink(noteId: string) {
     },
     onSuccess: (link) => {
       qc.setQueryData(publicLinkKey(noteId), link);
-      void qc.invalidateQueries({ queryKey: [NOTES_KEY] });
+      refreshNotes(qc, [noteId]);
     },
   });
 }
@@ -60,7 +60,7 @@ export function useDeletePublicLink(noteId: string) {
     },
     onSuccess: () => {
       qc.setQueryData(publicLinkKey(noteId), null);
-      void qc.invalidateQueries({ queryKey: [NOTES_KEY] });
+      refreshNotes(qc, [noteId]);
     },
   });
 }

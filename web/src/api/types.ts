@@ -34,6 +34,7 @@ export type UserNotificationDto = S['UserNotificationDto'];
 export type ShareResponseDto = S['ShareResponseDto'];
 
 export type ListDto = S['ListDto'];
+export type SyncDto = S['SyncDto'];
 export type CreateListDto = S['CreateListDto'];
 export type UpdateListDto = S['UpdateListDto'];
 

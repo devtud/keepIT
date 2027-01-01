@@ -57,6 +57,38 @@ class SyncGate(private val now: () -> Long) {
     fun waitMs(): Long = (notBeforeMs - now()).coerceAtLeast(0)
 }
 
+/** What the next fetch has to ask for: [everything] means comparing all notes, else just these. */
+data class SyncWants(val everything: Boolean, val noteIds: Set<String> = emptySet())
+
+/**
+ * Collects what kicks ask for until a fetch takes it. Starts out wanting everything, since a process
+ * that has just started knows nothing of what it missed. Ask for the sync ([SyncGate.request]) only
+ * after adding here, or a fetch could count the request as covered without what it was for.
+ */
+class SyncWishes {
+    private var wanted = SyncWants(everything = true)
+
+    @Synchronized
+    fun addEverything() {
+        wanted = wanted.copy(everything = true)
+    }
+
+    @Synchronized
+    fun add(noteIds: Collection<String>) {
+        wanted = wanted.copy(noteIds = wanted.noteIds + noteIds)
+    }
+
+    /** What to ask for now; nothing is wanted after this until something is added. */
+    @Synchronized
+    fun take(): SyncWants = wanted.also { wanted = SyncWants(everything = false) }
+
+    /** The fetch failed: what it was for is still wanted. */
+    @Synchronized
+    fun giveBack(wants: SyncWants) {
+        wanted = SyncWants(wanted.everything || wants.everything, wanted.noteIds + wants.noteIds)
+    }
+}
+
 /** The wait when a 429 doesn't say how long, or says something unreadable. */
 const val DEFAULT_RETRY_AFTER_MS = 30_000L
 

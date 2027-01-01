@@ -503,6 +503,38 @@ in the API itself (`Infrastructure/Security/`) and in the nginx config:
   start-up step hands `/data` over, without following symlinks, and nginx's master binds `:80`.
   In the single container the API also listens on loopback only. See **Deployment**.
 
+## Sync: only what changed
+
+Any change used to make every device fetch everything, in five requests: 381 kB with 200 notes, 1.9 MB
+with 1,000, for each pause in typing. Now it costs about 1 kB whatever the number of notes.
+
+- **Live:** beside `Changed`, the hub sends `NotesChanged(noteIds)`. A client asks for just those with
+  `POST /api/sync {only: [...]}`. Announce with `NotifyNotesAsync` wherever the notes are known. With plain
+  `NotifyAsync(…, "notes")` no id is named, which means "it could be any" and has clients compare
+  everything: a place nobody converted costs bandwidth, never correctness.
+- **After a gap** (app start, foreground, a reconnect): `POST /api/sync {have: {id: tag}}`. The answer is the
+  notes that read differently now, and the ids of those that are gone. 12 kB up for 200 notes, and next to
+  nothing down when nothing changed.
+- **A tag is a hash of the note as it is sent** (`SyncController.TagOf`), not a version somebody has to bump.
+  A note shows far more than its own row (the caller's pin and lists, a collaborator's picture, a public
+  link), and a log of changes has to be written at every place that touches any of it. One that forgets
+  leaves devices wrong for good. A hash can't forget, and a new DTO field resends everything by itself.
+  The price is loading the caller's notes for each comparison, which every sync used to do three times.
+- **On the phone** a note keeps its tag only while the copy is exactly what the server sent
+  (`tagsAfter`). A change made here, sent, refused or dropped, loses it, and untagged notes are always
+  asked for. That is what brings the phone back to the truth when the server refuses an edit.
+  `applySync` takes an answer in; `SyncWishes` remembers what a failed fetch was for.
+- **On the web** `noteRefresher.ts` fetches the named notes one question at a time, and leaves out a note the
+  user changed since asking. If asking fails, everything is refetched.
+- **Older apps and servers** keep working: an older app knows only `Changed`, and the app fetches everything
+  from a server before 1.13 (`ServerFeatures.SYNC`).
+
+`SyncTests.Following_the_announcements_misses_nothing` goes through every way a note can change with a
+device that trusts the announcements alone, and `SyncChangesTest` (Android) plays missed announcements,
+refused edits and edits made while an answer is on its way. Add a way to change a note, add it to the first.
+
+nginx compresses API answers except under `/api/auth/`, which hold tokens (BREACH).
+
 ## SignalR realtime
 
 The realtime layer keeps a user's open devices in sync. It is intentionally a thin
@@ -961,9 +993,8 @@ unresolved one is retried, so a bootstrap that ran with no connectivity still co
   rather than queue a certain 403. Delete forever on a selection is the empty-trash op, which
   already leaves what the user can't delete. Nothing new reaches the server, so the feature works
   against servers older than it.
-- **`SyncEngine`** — drains the outbox against the REST API, then refetches everything (all
-  three views + lists, in parallel), overlaying any still-queued local edits on the server
-  truth. Kicked on sign-in, connectivity return, every enqueue, SignalR pushes, and
+- **`SyncEngine`** — drains the outbox against the REST API, then fetches what changed (see **Sync: only
+  what changed**), overlaying any still-queued local edits on the server truth. Kicked on sign-in, connectivity return, every enqueue, SignalR pushes, and
   pull-to-refresh; runs are single-flight. Failure policy per op: network/5xx stops the run
   (retry later, queue intact); 401 defers to the session (re-login resumes replay); 429 waits
   as long as the server's `Retry-After` says (1 s–10 min, 30 s when it doesn't say) and then

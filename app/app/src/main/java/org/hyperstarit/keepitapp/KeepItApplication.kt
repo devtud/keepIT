@@ -131,12 +131,22 @@ class AppContainer(context: Context) {
     val notificationsWatcher = ServerNotificationsWatcher(context.applicationContext, apiClient, appScope)
 
     /**
-     * SignalR pushes mean the server moved on — one sync replays anything queued and refetches.
+     * SignalR pushes mean the server moved on — one sync replays anything queued and fetches what
+     * changed: the notes a push names, or everything when it names none. An older server names none
+     * ever, and only says `notes`, which a newer one says as well and is ignored from it.
      * `account` is the signed-in user (renamed on another device), which lives in the session.
      * `settings` is what the server pushes after a profile picture upload.
      */
-    val realtime = RealtimeClient(apiClient, appScope) { resources ->
-        if ("notes" in resources || "lists" in resources) syncEngine.kick()
+    val realtime = RealtimeClient(
+        apiClient,
+        appScope,
+        onNotesChanged = { noteIds -> if (noteIds.isEmpty()) syncEngine.kick() else syncEngine.kickFor(noteIds) },
+    ) { resources ->
+        if (serverFeatures.sync != true) {
+            if ("notes" in resources || "lists" in resources) syncEngine.kick()
+        } else if ("lists" in resources && "notes" !in resources) {
+            syncEngine.kickFor(emptyList()) // the lists come with every answer
+        }
         if ("notification" in resources) notificationsWatcher.kick()
         if ("account" in resources) appScope.launch { session.refreshUser() }
         if ("settings" in resources) appScope.launch { profileImage.refresh() }

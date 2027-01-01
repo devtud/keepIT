@@ -27,6 +27,8 @@ import org.hyperstarit.keepitapp.data.NoteDto
 import org.hyperstarit.keepitapp.data.NoteMediaDto
 import org.hyperstarit.keepitapp.data.ServerFeatures
 import org.hyperstarit.keepitapp.data.SetNoteListsDto
+import org.hyperstarit.keepitapp.data.SyncRequestDto
+import org.hyperstarit.keepitapp.data.SyncDto
 import org.hyperstarit.keepitapp.data.plainErrorText
 import retrofit2.HttpException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -83,6 +85,15 @@ class SyncEngine(
          * from a server older than 1.7, which has no other.
          */
         suspend fun onFetched(notes: List<NoteDto>, lists: List<ListDto>, stillPending: List<PendingOp>, noteOrder: String?)
+
+        /** The tags of the notes held exactly as the server sent them, by id: what it need not send again. */
+        suspend fun tags(): Map<String, String>
+
+        /** The notes on the server that are held, but not as it sent them: changed here, or never tagged. */
+        suspend fun untagged(): List<String>
+
+        /** Takes in the server's [answer]; [compared] as in [applySync]. Overlays what is queued itself. */
+        suspend fun onSynced(answer: SyncDto, compared: Set<String>?)
         suspend fun onIdRemapped(tempId: String, realId: String)
         suspend fun onMediaUploaded(noteId: String, media: NoteMediaDto)
         suspend fun onListIdRemapped(tempId: String, realId: String)
@@ -109,12 +120,31 @@ class SyncEngine(
 
     private val syncMutex = Mutex()
     private val gate = SyncGate(System::currentTimeMillis)
+    private val wishes = SyncWishes()
 
     /** Whether a [kick] loop is running; one at a time, and it picks up every kick made meanwhile. */
     private val loopRunning = AtomicBoolean(false)
 
-    /** Fire-and-forget sync request; safe to call from anywhere, collapses concurrent calls. */
+    /**
+     * Fire-and-forget sync request; safe to call from anywhere, collapses concurrent calls. Compares
+     * every note with the server: for when something may have been missed. When it is known what
+     * changed, [kickFor] asks for that alone.
+     */
     fun kick() {
+        wishes.addEverything()
+        request()
+    }
+
+    /**
+     * [kick] for these notes only, as the server named them. None is right after a change made here: its
+     * notes are [CacheUpdater.untagged], and those are always asked for.
+     */
+    fun kickFor(noteIds: Collection<String>) {
+        wishes.add(noteIds)
+        request()
+    }
+
+    private fun request() {
         if (isStandalone()) return
         gate.request()
         if (loopRunning.compareAndSet(false, true)) scope.launch { runLoop() }
@@ -142,17 +172,18 @@ class SyncEngine(
         }
         // A kick between the last check and the flag going down found the flag still up and left
         // its request to this loop, which had already decided to stop. Start again for it.
-        if (gate.snapshot() != seen) kick()
+        if (gate.snapshot() != seen) request()
     }
 
     /**
-     * Replays the outbox, then refetches notes + lists. Suspends until this pass completes. While
+     * Replays the outbox, then compares all notes with the server. Suspends until this pass completes. While
      * the server's rate-limit wait lasts it makes no request at all: the [kick] loop syncs as soon as
      * the wait is over.
      */
     suspend fun sync() {
         if (isStandalone()) return
         if (gate.waitMs() > 0) return
+        wishes.addEverything()
         pass()
     }
 
@@ -171,7 +202,7 @@ class SyncEngine(
         // below, where it counts as covered — the writes are on the server, so the fetch holds them.
         if (replay.sent > 0) delay(ECHO_GRACE_MS)
         val snapshot = gate.snapshot()
-        val fetched = fetchAll()
+        val fetched = if (serverFeatures.sync == true) fetchChanges() else fetchAll()
         if (fetched) gate.covered(snapshot)
         status.value = if (fetched) SyncStatus.IDLE else SyncStatus.OFFLINE
         fetched
@@ -310,6 +341,9 @@ class SyncEngine(
      * @return whether anything was saved to the phone's own folders.
      */
     private suspend fun giveUp(op: PendingOp): Boolean {
+        // What it changed here isn't so after all. A note it deleted is no longer held, so nothing but
+        // comparing everything would bring it back.
+        wishes.addEverything()
         var rescued = false
         when (op) {
             // The op is going away for good, so its staged bytes go with it — otherwise every
@@ -367,7 +401,30 @@ class SyncEngine(
     }
 
     /**
-     * Pulls the complete dataset — all three views plus lists, in parallel — and hands it to the
+     * Asks the server for what changed: just the notes it named and those changed here, or, when
+     * something may have been missed, whatever differs from what this device has.
+     */
+    private suspend fun fetchChanges(): Boolean {
+        val wants = wishes.take()
+        return try {
+            val only = if (wants.everything) null else (wants.noteIds + updater.untagged()).filterNot(PendingOp::isTempId)
+            if (only != null && only.size <= MAX_NAMED) {
+                updater.onSynced(client.api.sync(SyncRequestDto(only = only)), compared = null)
+            } else {
+                val have = updater.tags()
+                updater.onSynced(client.api.sync(SyncRequestDto(have = have)), compared = have.keys)
+            }
+            connectivity.markOnline()
+            true
+        } catch (t: Throwable) {
+            wishes.giveBack(wants)
+            if (t is HttpException && t.code() == 401) onUnauthorized?.invoke() else stopped(t)
+            false
+        }
+    }
+
+    /**
+     * For a server from before [fetchChanges]: pulls the complete dataset — all three views plus lists, in parallel — and hands it to the
      * repository with a snapshot of anything still queued so local edits overlay the server truth.
      */
     private suspend fun fetchAll(): Boolean = try {
@@ -406,7 +463,7 @@ class SyncEngine(
         rateLimitWaitMs(t)?.let { wait ->
             gate.rateLimited(wait)
             // A pass that wasn't started by a kick (the widget's) has no loop to retry it.
-            kick()
+            request()
         }
         val problem = known ?: syncProblemOf(t, client.baseUrl?.toHttpUrlOrNull()?.host)
         Log.w(TAG, "Sync stopped: ${problem.message}", t)
@@ -483,6 +540,9 @@ class SyncEngine(
     }
 
     private companion object {
+        /** The most notes the server answers by name at once; past it, everything is compared. */
+        const val MAX_NAMED = 1000
+
         const val TAG = "SyncEngine"
 
         /** Long enough for a push sent just before the write's answer to arrive; short enough not to notice. */

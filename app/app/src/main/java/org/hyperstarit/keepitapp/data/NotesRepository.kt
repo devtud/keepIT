@@ -32,17 +32,20 @@ import org.hyperstarit.keepitapp.data.offline.MediaStaging
 import org.hyperstarit.keepitapp.data.offline.Outbox
 import org.hyperstarit.keepitapp.data.offline.PendingOp
 import org.hyperstarit.keepitapp.data.offline.SyncEngine
+import org.hyperstarit.keepitapp.data.offline.TaggedNotes
 import org.hyperstarit.keepitapp.data.offline.activeListCounts
 import org.hyperstarit.keepitapp.data.offline.applyListOp
 import org.hyperstarit.keepitapp.data.offline.applyOp
 import org.hyperstarit.keepitapp.data.offline.applyPending
 import org.hyperstarit.keepitapp.data.offline.applyPendingLists
+import org.hyperstarit.keepitapp.data.offline.applySync
 import org.hyperstarit.keepitapp.data.offline.changedFields
 import org.hyperstarit.keepitapp.data.offline.colorOps
 import org.hyperstarit.keepitapp.data.offline.listMembershipOps
 import org.hyperstarit.keepitapp.data.offline.noteOrderOf
 import org.hyperstarit.keepitapp.data.offline.settleDueReminders
 import org.hyperstarit.keepitapp.data.offline.stateOps
+import org.hyperstarit.keepitapp.data.offline.tagsAfter
 import org.hyperstarit.keepitapp.data.offline.visibleNotes
 import org.hyperstarit.keepitapp.data.offline.withUploadedMedia
 import org.hyperstarit.keepitapp.ui.markdown.stripMarkdown
@@ -108,6 +111,23 @@ class NotesRepository(
 
     /** Every note the user can see, across active/archive/trash — pending local edits applied. */
     private val cache = MutableStateFlow<List<NoteDto>>(emptyList())
+
+    /** The server's tags for the notes in [cache] that are just as it sent them; guarded by [cacheLock]. */
+    private var tags: Map<String, String> = emptyMap()
+
+    /**
+     * Held while an edit is queued and shown, and while an answer of the server is taken in. In between
+     * the two halves of an edit, the answer would be laid over a queue that doesn't have it yet.
+     */
+    private val cacheLock = Mutex()
+
+    /** Changes cached notes, which makes their tags untrue (see [tagsAfter]). Only under [cacheLock]. */
+    private fun changeNotes(change: (List<NoteDto>) -> List<NoteDto>) {
+        val before = cache.value
+        val after = change(before)
+        tags = tagsAfter(before, after, tags)
+        cache.value = after
+    }
 
     /** The unfiltered cache, read-only — the reminder scheduler derives its alarms from this. */
     val allNotes: StateFlow<List<NoteDto>> get() = cache
@@ -183,6 +203,7 @@ class NotesRepository(
                 cache.value = snapshot.notes
                 cachedLists.value = snapshot.lists
                 storedNoteOrder.value = snapshot.noteOrder
+                tags = snapshot.tags
             } else {
                 // No cache, or one that can't be read, beside queued changes: those are shown, and in
                 // standalone mode they are every note there is. They stay with whoever made them.
@@ -261,7 +282,10 @@ class NotesRepository(
 
     /** Forgets every note, list and queued change on the device, and every image file behind them. */
     private suspend fun forgetLocalData() {
-        cache.value = emptyList()
+        cacheLock.withLock {
+            cache.value = emptyList()
+            tags = emptyMap()
+        }
         cachedLists.value = emptyList()
         storedNoteOrder.value = null
         idAliases.clear()
@@ -543,14 +567,18 @@ class NotesRepository(
         if (ops.isEmpty()) return
         // Intent lands on disk before the cache: after a crash the worst case is a re-sent op
         // (replay is idempotent), never a change that looks saved but was lost.
-        val dropped = outbox.enqueueAll(ops)
+        val dropped = cacheLock.withLock {
+            outbox.enqueueAll(ops).also {
+                changeNotes { notes -> ops.fold(notes, ::applyOp) }
+                cachedLists.update { lists -> ops.fold(lists, ::applyListOp) }
+            }
+        }
         // Coalescing can discard a queued attachment (deleting the note annihilates its ops); the
         // staged bytes are ours, so they go with it rather than sitting in staging forever.
         dropped.filterIsInstance<PendingOp.AttachMedia>().forEach { staging.delete(it.stagedPath) }
-        cache.update { ops.fold(it, ::applyOp) }
-        cachedLists.update { ops.fold(it, ::applyListOp) }
         persistCache()
-        syncEngine?.kick()
+        // The notes just changed have lost their tags, so they are asked for anyway.
+        syncEngine?.kickFor(emptyList())
     }
 
     /**
@@ -568,8 +596,28 @@ class NotesRepository(
     override suspend fun onFetched(notes: List<NoteDto>, lists: List<ListDto>, stillPending: List<PendingOp>, noteOrder: String?) {
         if (noteOrder != null) storedNoteOrder.value = noteOrder
         // Overlay anything still queued so local edits don't flicker away mid-replay.
-        cache.value = applyPending(notes, stillPending)
+        cacheLock.withLock {
+            cache.value = applyPending(notes, stillPending)
+            tags = emptyMap()
+        }
         cachedLists.value = applyPendingLists(lists, stillPending)
+        persistCache()
+        prefetch()
+    }
+
+    override suspend fun tags(): Map<String, String> = cacheLock.withLock { tags }
+
+    override suspend fun untagged(): List<String> = cacheLock.withLock { cache.value.map { it.id }.filter { it !in tags } }
+
+    override suspend fun onSynced(answer: SyncDto, compared: Set<String>?) {
+        cacheLock.withLock {
+            val pending = outbox.snapshot()
+            val now = applySync(TaggedNotes(cache.value, tags), answer, compared, pending)
+            cache.value = now.notes
+            tags = now.tags
+            cachedLists.value = applyPendingLists(answer.lists, pending)
+        }
+        storedNoteOrder.value = NoteOrders.of(answer.noteOrder)
         persistCache()
         prefetch()
     }
@@ -630,12 +678,12 @@ class NotesRepository(
 
     override suspend fun onIdRemapped(tempId: String, realId: String) {
         idAliases[tempId] = realId
-        cache.update { all -> all.map { if (it.id == tempId) it.copy(id = realId) else it } }
+        cacheLock.withLock { changeNotes { all -> all.map { if (it.id == tempId) it.copy(id = realId) else it } } }
         persistCache()
     }
 
     override suspend fun onMediaUploaded(noteId: String, media: NoteMediaDto) {
-        cache.update { withUploadedMedia(it, noteId, media) }
+        cacheLock.withLock { changeNotes { withUploadedMedia(it, noteId, media) } }
         persistCache()
     }
 
@@ -643,7 +691,7 @@ class NotesRepository(
         listAliases[tempId] = realId
         fun List<String>.remapped() = map { if (it == tempId) realId else it }
         cachedLists.update { all -> all.map { if (it.id == tempId) it.copy(id = realId) else it } }
-        cache.update { all -> all.map { n -> if (tempId in n.listIds) n.copy(listIds = n.listIds.remapped()) else n } }
+        cacheLock.withLock { changeNotes { all -> all.map { n -> if (tempId in n.listIds) n.copy(listIds = n.listIds.remapped()) else n } } }
         filter.update { f -> if (tempId in f.listIds) f.copy(listIds = f.listIds - tempId + realId) else f }
         persistCache()
     }
@@ -657,7 +705,7 @@ class NotesRepository(
         // Exactly what deleting it would have done locally.
         val gone = PendingOp.DeleteList(tempId)
         cachedLists.update { applyListOp(it, gone) }
-        cache.update { applyOp(it, gone) }
+        cacheLock.withLock { changeNotes { applyOp(it, gone) } }
         filter.update { f -> if (tempId in f.listIds) f.copy(listIds = f.listIds - tempId) else f }
         persistCache()
     }
@@ -665,7 +713,10 @@ class NotesRepository(
     // ---- persistence + widget ----
 
     private suspend fun persistCache() {
-        store.saveCache(CacheSnapshot(cacheUserId, cache.value, cachedLists.value, storedNoteOrder.value))
+        // Notes and tags as of one moment: a tag kept with an older copy of its note would stay untrue.
+        store.saveCache(
+            cacheLock.withLock { CacheSnapshot(cacheUserId, cache.value, cachedLists.value, storedNoteOrder.value, tags) },
+        )
         updateWidget()
     }
 

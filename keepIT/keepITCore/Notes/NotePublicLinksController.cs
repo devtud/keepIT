@@ -120,7 +120,7 @@ public class NotePublicLinksController : ControllerBase
         }
 
         // Only the owner sees that a note is published (NoteDto.IsPublic).
-        await _notifier.NotifyAsync(callerId!.Value, RealtimeResources.Notes);
+        await _notifier.NotifyNotesAsync(callerId!.Value, [noteId]);
         return Ok(ToDto(link));
     }
 
@@ -138,7 +138,7 @@ public class NotePublicLinksController : ControllerBase
         {
             _db.NotePublicLinks.Remove(link);
             await _db.SaveChangesAsync();
-            await _notifier.NotifyAsync(callerId!.Value, RealtimeResources.Notes);
+            await _notifier.NotifyNotesAsync(callerId!.Value, [noteId]);
         }
         return NoContent();
     }

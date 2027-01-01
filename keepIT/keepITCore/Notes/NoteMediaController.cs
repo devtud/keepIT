@@ -385,7 +385,7 @@ public class NoteMediaController : ControllerBase
     private async Task NotifyRecipientsAsync(Guid noteId)
     {
         var recipients = await _access.RecipientIdsAsync(noteId);
-        await Task.WhenAll(recipients.Select(uid => _notifier.NotifyAsync(uid, RealtimeResources.Notes)));
+        await Task.WhenAll(recipients.Select(uid => _notifier.NotifyNotesAsync(uid, [noteId])));
     }
 
     /// <summary>Projects a stored row onto the wire shape.</summary>

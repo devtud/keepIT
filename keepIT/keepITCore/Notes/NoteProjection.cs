@@ -1,5 +1,6 @@
 using keepITCore.Data;
 using keepITCore.Notes.Dtos;
+using Microsoft.EntityFrameworkCore;
 
 namespace keepITCore.Notes;
 
@@ -75,10 +76,24 @@ public static class NoteProjection
                     CreatedAtUtc = m.CreatedAtUtc,
                 })
                 .ToList(),
-            ListIds = n.NoteLists.Where(nl => nl.UserId == callerId).Select(nl => nl.ListId).ToList(),
+            // In a fixed order, so that an unchanged note reads the same every time (see SyncController).
+            ListIds = n.NoteLists.Where(nl => nl.UserId == callerId).Select(nl => nl.ListId).Order().ToList(),
             Collaborators = forArchive ? new() : CollaboratorsOf(n, callerId),
         };
     }
+
+    /// <summary>
+    /// Loads with each of the caller's view states its note and everything <see cref="ToDto"/> reads from
+    /// it, a query per collection: run it inside a <see cref="ReadSnapshot"/>.
+    /// </summary>
+    public static IQueryable<NoteUserState> WithNotesAsSeenBy(this IQueryable<NoteUserState> states, Guid callerId) => states
+        .AsSplitQuery()
+        .Include(us => us.Note).ThenInclude(n => n.ChecklistItems)
+        .Include(us => us.Note).ThenInclude(n => n.NoteLists.Where(nl => nl.UserId == callerId))
+        .Include(us => us.Note).ThenInclude(n => n.NoteShares).ThenInclude(s => s.Grantee)
+        .Include(us => us.Note).ThenInclude(n => n.Owner)
+        .Include(us => us.Note).ThenInclude(n => n.Reminders.Where(r => r.UserId == callerId))
+        .Include(us => us.Note).ThenInclude(n => n.Media);
 
     /// <summary>Everyone on <paramref name="n"/> but the caller: the owner first, then each grantee in the order they joined.</summary>
     private static List<NoteCollaboratorDto> CollaboratorsOf(Note n, Guid callerId)

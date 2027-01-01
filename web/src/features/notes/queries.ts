@@ -10,6 +10,7 @@ import { newUuid } from '../../lib/uuid';
 import { LISTS_KEY } from '../lists/queries';
 import { SETTINGS_KEY, useUpdateSettings, useUserSettings } from '../settings/queries';
 import { mergeChecklist } from './checklistMerge';
+import { createNoteRefresher } from './noteRefresher';
 import {
   asNoteOrder,
   predictSortKey,
@@ -97,10 +98,47 @@ function restoreNotes(qc: QueryClient, snap: ReturnType<typeof snapshotNotes>): 
   for (const [key, data] of snap) qc.setQueryData(key, data);
 }
 
-/** Invalidates notes (and lists, whose counts may have changed) after a mutation settles. */
-function invalidateAfter(qc: QueryClient): void {
+/** Refetches every note and list on screen: after a gap in the live connection, or when it isn't known which changed. */
+export function refreshEverything(qc: QueryClient): void {
   void qc.invalidateQueries({ queryKey: [NOTES_KEY] });
   void qc.invalidateQueries({ queryKey: [LISTS_KEY] });
+}
+
+/** One refresher per cache (see `noteRefresher.ts`). */
+const refreshers = new WeakMap<QueryClient, ReturnType<typeof createNoteRefresher>>();
+
+function refresherOf(qc: QueryClient) {
+  let refresher = refreshers.get(qc);
+  if (!refresher) {
+    refresher = createNoteRefresher({
+      ask: async (only) => {
+        const { data, error } = await api.POST('/api/sync', { body: { only } });
+        if (error || !data) throw new Error('Failed to refresh notes.');
+        return data;
+      },
+      apply: ({ notes, gone, lists }) => {
+        for (const { note } of notes) reconcileNote(qc, note.id, note);
+        for (const id of gone) reconcileNote(qc, id, null);
+        // Their counts change with any note, so they come along.
+        qc.setQueryData([LISTS_KEY], lists);
+      },
+      failed: () => refreshEverything(qc),
+    });
+    refreshers.set(qc, refresher);
+  }
+  return refresher;
+}
+
+/** Fetches just these notes again, and the lists with their counts: after a change, here or on another device. */
+export function refreshNotes(qc: QueryClient, ids: readonly string[]): void {
+  refresherOf(qc).refresh(ids);
+}
+
+/** Holds the notes still for an optimistic change: whatever was asked for before it is too old now. */
+async function startChange(qc: QueryClient, ids: readonly string[]) {
+  refresherOf(qc).changing(ids);
+  await qc.cancelQueries({ queryKey: [NOTES_KEY] });
+  return snapshotNotes(qc);
 }
 
 /** Loads the notes for a filter. */
@@ -146,10 +184,9 @@ export function useCreateNote() {
       }
     },
     onMutate: async (input) => {
-      await qc.cancelQueries({ queryKey: [NOTES_KEY] });
-      const snapshot = snapshotNotes(qc);
       // The server keeps the id it is sent, so the card is the note's own from the start.
       const tempId = input.id ?? newUuid();
+      const snapshot = await startChange(qc, [tempId]);
       const now = new Date().toISOString();
       const optimistic: NoteDto = {
         id: tempId,
@@ -188,10 +225,10 @@ export function useCreateNote() {
     },
     onError: (_e, _v, ctx) => ctx && restoreNotes(qc, ctx.snapshot),
     onSuccess: (created, _v, ctx) => {
-      if (ctx) reconcileNote(qc, ctx.tempId, null); // drop the temp; real note arrives on invalidate
+      if (ctx) reconcileNote(qc, ctx.tempId, null); // drop the temp for the real note
       reconcileNote(qc, created.id, created);
     },
-    onSettled: () => invalidateAfter(qc),
+    onSettled: (created, _e, _v, ctx) => refreshNotes(qc, [created?.id ?? ctx?.tempId].filter((id) => id != null)),
   });
 }
 
@@ -214,8 +251,7 @@ export function useUpdateNote() {
       return data;
     },
     onMutate: async ({ id, body }) => {
-      await qc.cancelQueries({ queryKey: [NOTES_KEY] });
-      const snapshot = snapshotNotes(qc);
+      const snapshot = await startChange(qc, [id]);
       const current = findCachedNote(qc, id);
       if (current) {
         // Only the fields the update names (all when it names none, but for the background, which
@@ -250,7 +286,7 @@ export function useUpdateNote() {
     onError: (_e, _v, ctx) => ctx && restoreNotes(qc, ctx.snapshot),
     // The text as the server merged it with anyone else's.
     onSuccess: (saved) => reconcileNote(qc, saved.id, saved),
-    onSettled: () => invalidateAfter(qc),
+    onSettled: (_d, _e, { id }) => refreshNotes(qc, [id]),
   });
 }
 
@@ -267,8 +303,7 @@ export function useSetNoteState() {
       return data;
     },
     onMutate: async ({ id, state }) => {
-      await qc.cancelQueries({ queryKey: [NOTES_KEY] });
-      const snapshot = snapshotNotes(qc);
+      const snapshot = await startChange(qc, [id]);
       // Find the current note in any cache to build the optimistic next version.
       const current = findCachedNote(qc, id);
       if (current) {
@@ -283,7 +318,7 @@ export function useSetNoteState() {
       return { snapshot };
     },
     onError: (_e, _v, ctx) => ctx && restoreNotes(qc, ctx.snapshot),
-    onSettled: () => invalidateAfter(qc),
+    onSettled: (_d, _e, { id }) => refreshNotes(qc, [id]),
   });
 }
 
@@ -345,8 +380,7 @@ export function useMoveNote() {
       return data;
     },
     onMutate: async ({ id, isPinned, afterNoteId, beforeNoteId }) => {
-      await qc.cancelQueries({ queryKey: [NOTES_KEY] });
-      const snapshot = snapshotNotes(qc);
+      const snapshot = await startChange(qc, [id]);
       const current = findCachedNote(qc, id);
       const after = afterNoteId ? findCachedNote(qc, afterNoteId) : undefined;
       const before = beforeNoteId ? findCachedNote(qc, beforeNoteId) : undefined;
@@ -362,7 +396,7 @@ export function useMoveNote() {
     },
     onError: (_e, _v, ctx) => ctx && restoreNotes(qc, ctx.snapshot),
     onSuccess: (moved) => reconcileNote(qc, moved.id, moved),
-    onSettled: () => invalidateAfter(qc),
+    onSettled: (_d, _e, { id }) => refreshNotes(qc, [id]),
   });
 }
 
@@ -382,8 +416,7 @@ export function useSetNoteReminder() {
       return data;
     },
     onMutate: async ({ id, reminder }) => {
-      await qc.cancelQueries({ queryKey: [NOTES_KEY] });
-      const snapshot = snapshotNotes(qc);
+      const snapshot = await startChange(qc, [id]);
       const current = findCachedNote(qc, id);
       if (current) {
         reconcileNote(qc, id, {
@@ -399,7 +432,7 @@ export function useSetNoteReminder() {
       return { snapshot };
     },
     onError: (_e, _v, ctx) => ctx && restoreNotes(qc, ctx.snapshot),
-    onSettled: () => invalidateAfter(qc),
+    onSettled: (_d, _e, { id }) => refreshNotes(qc, [id]),
   });
 }
 
@@ -419,14 +452,13 @@ export function useSetNoteLists() {
     // this, filing a note shows nothing until the refetch lands, and un-filing it while a list
     // filter is active leaves the card sitting in a view it no longer belongs to.
     onMutate: async ({ id, listIds }) => {
-      await qc.cancelQueries({ queryKey: [NOTES_KEY] });
-      const snapshot = snapshotNotes(qc);
+      const snapshot = await startChange(qc, [id]);
       const current = findCachedNote(qc, id);
       if (current) reconcileNote(qc, id, { ...current, listIds });
       return { snapshot };
     },
     onError: (_e, _v, ctx) => ctx && restoreNotes(qc, ctx.snapshot),
-    onSettled: () => invalidateAfter(qc),
+    onSettled: (_d, _e, { id }) => refreshNotes(qc, [id]),
   });
 }
 
@@ -442,13 +474,12 @@ export function useEmptyTrash() {
       if (error) throw new Error('Failed to empty the trash.');
     },
     onMutate: async (noteIds) => {
-      await qc.cancelQueries({ queryKey: [NOTES_KEY] });
-      const snapshot = snapshotNotes(qc);
+      const snapshot = await startChange(qc, noteIds);
       for (const id of noteIds) reconcileNote(qc, id, null);
       return { snapshot };
     },
     onError: (_e, _v, ctx) => ctx && restoreNotes(qc, ctx.snapshot),
-    onSettled: () => invalidateAfter(qc),
+    onSettled: (_d, _e, noteIds) => refreshNotes(qc, noteIds),
   });
 }
 
@@ -461,12 +492,11 @@ export function useDeleteNote() {
       if (error) throw new Error('Failed to delete note.');
     },
     onMutate: async (id) => {
-      await qc.cancelQueries({ queryKey: [NOTES_KEY] });
-      const snapshot = snapshotNotes(qc);
+      const snapshot = await startChange(qc, [id]);
       reconcileNote(qc, id, null);
       return { snapshot };
     },
     onError: (_e, _v, ctx) => ctx && restoreNotes(qc, ctx.snapshot),
-    onSettled: () => invalidateAfter(qc),
+    onSettled: (_d, _e, id) => refreshNotes(qc, [id]),
   });
 }

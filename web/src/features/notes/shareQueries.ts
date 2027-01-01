@@ -1,8 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { apiErrorMessage } from '../../lib/apiError';
-import { NOTES_KEY } from './queries';
-import { LISTS_KEY } from '../lists/queries';
+import { refreshNotes } from './queries';
 import type { NoteRole } from '../../api/types';
 
 /** Prefix of every note's collaborator-list key; realtime invalidates them all on a `notes` push. */
@@ -72,8 +71,7 @@ export function useRevokeShare(noteId: string) {
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: noteSharesKey(noteId) });
-      void qc.invalidateQueries({ queryKey: [NOTES_KEY] });
-      void qc.invalidateQueries({ queryKey: [LISTS_KEY] });
+      refreshNotes(qc, [noteId]);
     },
   });
 }

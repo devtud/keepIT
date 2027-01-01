@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthContext';
 import { tokenStore } from '../auth/tokenStore';
 import { refreshAccessToken } from '../api/client';
-import { NOTES_KEY } from '../features/notes/queries';
+import { NOTES_KEY, refreshEverything, refreshNotes } from '../features/notes/queries';
 import { NOTE_SHARES_KEY } from '../features/notes/shareQueries';
 import { PUBLIC_LINK_KEY } from '../features/notes/publicLinkQueries';
 import { LISTS_KEY } from '../features/lists/queries';
@@ -23,7 +23,8 @@ import { TWO_FACTOR_KEY } from '../features/account/queries';
  * without this an open share dialog kept showing an accepted invite as "Pending".
  */
 const RESOURCE_QUERY_KEYS: Record<string, string[]> = {
-  notes: [NOTES_KEY, NOTE_SHARES_KEY, PUBLIC_LINK_KEY],
+  // The notes themselves, and the lists with their counts, come by way of `NotesChanged`.
+  notes: [NOTE_SHARES_KEY, PUBLIC_LINK_KEY],
   lists: [LISTS_KEY],
   notification: [NOTIFICATIONS_KEY],
   settings: [SETTINGS_KEY],
@@ -79,8 +80,13 @@ export function RealtimeSync() {
       void refreshUser();
     };
 
+    // Which notes: just those are fetched. None named means it could be any of them.
+    connection.on('NotesChanged', (noteIds: string[]) =>
+      noteIds.length > 0 ? refreshNotes(qc, noteIds) : refreshEverything(qc),
+    );
     connection.on('Changed', (resources: string[]) => {
-      invalidate(resources.flatMap((r) => RESOURCE_QUERY_KEYS[r] ?? []));
+      const withNotes = resources.includes('notes');
+      invalidate(resources.filter((r) => !(withNotes && r === 'lists')).flatMap((r) => RESOURCE_QUERY_KEYS[r] ?? []));
       if (resources.includes(ACCOUNT_RESOURCE)) void refreshUser();
     });
     connection.onreconnected(resync);

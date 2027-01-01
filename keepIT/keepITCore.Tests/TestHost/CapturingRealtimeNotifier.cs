@@ -9,14 +9,22 @@ namespace keepITCore.Tests.TestHost;
 /// </summary>
 public sealed class CapturingRealtimeNotifier : IRealtimeNotifier
 {
-    /// <summary>One <c>Changed</c> push: the user whose devices it reaches, and what changed.</summary>
-    public sealed record Push(Guid UserId, string[] Resources);
+    /// <summary>
+    /// One push: the user whose devices it reaches, what changed, and which notes when it says so.
+    /// </summary>
+    public sealed record Push(Guid UserId, string[] Resources, Guid[]? NoteIds = null);
 
     public ConcurrentQueue<Push> Pushes { get; } = new();
 
     public Task NotifyAsync(Guid userId, params string[] resources)
     {
         Pushes.Enqueue(new Push(userId, resources));
+        return Task.CompletedTask;
+    }
+
+    public Task NotifyNotesAsync(Guid userId, IReadOnlyCollection<Guid> noteIds, params string[] alsoChanged)
+    {
+        Pushes.Enqueue(new Push(userId, [RealtimeResources.Notes, .. alsoChanged], noteIds.ToArray()));
         return Task.CompletedTask;
     }
 }

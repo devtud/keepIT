@@ -82,7 +82,7 @@ public sealed class ReminderDispatcherService : BackgroundService
 
         if (due.Count == 0) return;
 
-        var affectedUsers = new HashSet<Guid>();
+        var fired = new List<(Guid UserId, Guid NoteId)>();
         foreach (var reminder in due)
         {
             ReminderNotification? notification = null;
@@ -106,7 +106,7 @@ public sealed class ReminderDispatcherService : BackgroundService
 
                 // Save per reminder so one poison row can't roll back the whole batch.
                 await db.SaveChangesAsync(ct);
-                affectedUsers.Add(reminder.UserId);
+                fired.Add((reminder.UserId, reminder.NoteId));
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -124,8 +124,8 @@ public sealed class ReminderDispatcherService : BackgroundService
         }
 
         // `notification` updates the bell; `notes` refreshes the chip (fired/advanced) on all devices.
-        foreach (var userId in affectedUsers)
-            await _notifier.NotifyAsync(userId, RealtimeResources.Notification, RealtimeResources.Notes);
+        foreach (var user in fired.GroupBy(f => f.UserId, f => f.NoteId))
+            await _notifier.NotifyNotesAsync(user.Key, user.ToList(), RealtimeResources.Notification);
     }
 
     /// <summary>
