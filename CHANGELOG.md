@@ -10,6 +10,11 @@ app. Earlier versions are on the [releases page](https://github.com/Richy1989/ke
 - Typing in a long text note and ticking or dragging items in a long checklist take much less work in the
   Android app.
 
+### 🐛 Fixes
+
+- Tapping somewhere in a text note to edit it scrolled the Android app to the start of the note — fixed. The
+  line you tapped also stays in view when the keyboard opens.
+
 ### 📦 Deployment & Docs
 
 - Test builds of the Android app from this repository's Actions install as "keepIT dev", beside the

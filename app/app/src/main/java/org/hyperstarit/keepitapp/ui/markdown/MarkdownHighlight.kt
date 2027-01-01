@@ -56,7 +56,8 @@ class MarkdownVisualTransformation(
     override fun filter(text: AnnotatedString): TransformedText {
         last?.let { (source, styled) -> if (source == text.text) return styled }
         return Perf.time("Editor: style the Markdown") {
-            TransformedText(inPieces(styler.style(text.text)), OffsetMapping.Identity)
+            val cuts = cutsOf(text.text)
+            TransformedText(inPieces(styler.style(text.text, cuts), cuts), OffsetMapping.Identity)
         }.also { last = text.text to it }
     }
 
@@ -179,7 +180,7 @@ fun markdownHighlight(
 }
 
 /** How long a piece of a long text is at least, in characters; a text shorter than two isn't cut. */
-private const val PIECE = 1000
+private const val PIECE = 500
 
 /** Stands in for the line break a piece would start with. It has no width, and no line ends at it. */
 internal const val PIECE_START = '\uFEFF'
@@ -197,9 +198,9 @@ internal const val PIECE_START = '\uFEFF'
  * another place, though: the one on that empty line counts as the next piece's first. `BodyField`
  * draws the cursor where it belongs ([isOnEmptyLineAbove]).
  */
-internal fun inPieces(styled: AnnotatedString): AnnotatedString {
+internal fun inPieces(styled: AnnotatedString, cuts: Cuts = cutsOf(styled.text)): AnnotatedString {
     val text = styled.text
-    val starts = pieceStarts(text)
+    val starts = cuts.starts
     if (starts.size == 1) return styled
 
     val chars = text.toCharArray()
@@ -210,45 +211,74 @@ internal fun inPieces(styled: AnnotatedString): AnnotatedString {
     return AnnotatedString(String(chars), styled.spanStyles, pieces)
 }
 
-/**
- * Where the pieces of a long text start, each at least [least] characters: after an empty line, at a
- * line that isn't indented, outside a code block. Nothing of Markdown goes on over such a place, but
- * for what [NEEDS_WHOLE] finds, so a piece can also be styled by itself.
- */
-internal fun pieceStarts(text: String, least: Int = PIECE): List<Int> {
-    val starts = mutableListOf(0)
-    if (text.length < 2 * least) return starts
-    var fence: String? = null
-    var read = 0
-    var at = text.indexOf("\n\n")
-    while (at != -1) {
-        val start = at + 1
-        val next = text.getOrNull(start + 1)
-        if (next != null && !next.isWhitespace() && start - starts.last() >= least && text.length - start >= least) {
-            fence = text.substring(read, start).split('\n').fold(fence, ::nextFence)
-            read = start
-            if (fence == null) starts += start
-        }
-        at = text.indexOf("\n\n", start)
-    }
-    return starts
-}
+/** Where a long text can be cut: where its pieces start, and whether each can be styled by itself. */
+internal class Cuts(val starts: List<Int>, val independent: Boolean)
 
 /**
- * What makes a text one that can't be styled in pieces: a link defined apart from where it is used, HTML,
- * in which a code block's fence is no fence and some of which goes on over empty lines, and a fence that
- * isn't at the start of its line, as one left open in a list ends with the list. A highlight's `<mark>`
- * is none of these.
+ * Finds the pieces of a long text, each at least [least] characters: one starts after an empty line, at a
+ * line that isn't indented, outside a code block. Markdown goes on over such a place only in a text with
+ * one of these, which is then styled whole:
+ *
+ * - a link defined apart from where it is used;
+ * - HTML, in which a code block's fence is no fence, and some of which goes on over empty lines. A
+ *   highlight's `<mark>` isn't meant;
+ * - a fence that isn't at the start of its line: one left open in a list ends with the list.
+ *
+ * Done at each key press, so in one pass over the characters: regular expressions took longer here than
+ * reading the Markdown did.
  */
-internal val NEEDS_WHOLE = Regex(
-    listOf(
-        """^ {0,3}\[[^\]]+\]:""",
-        """^[ \t>*+-]*<(?!/?mark\b)[a-z/]""",
-        """<(?:[!?]|pre|script|style|textarea)""",
-        """^[ \t>*+\-\d.)]+(?:```|~~~)""",
-    ).joinToString("|"),
-    setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE),
-)
+internal fun cutsOf(text: String, least: Int = PIECE): Cuts {
+    val starts = mutableListOf(0)
+    if (text.length < 2 * least) return Cuts(starts, independent = true)
+    var independent = true
+    var fence: String? = null
+    var line = 0
+    while (true) {
+        val end = text.indexOf('\n', line).let { if (it == -1) text.length else it }
+        val afterEmpty = line >= 2 && text[line - 2] == '\n'
+        if (afterEmpty && fence == null && line < text.length && !text[line].isWhitespace()) {
+            val start = line - 1
+            if (start - starts.last() >= least && text.length - start >= least) starts += start
+        }
+
+        // Past the indent, and the markers of quotes and lists.
+        var content = line
+        while (content < end && text[content] in " \t>*+-.)0123456789") content++
+        if (text.startsWith("```", content) || text.startsWith("~~~", content)) {
+            if (content > line) independent = false else fence = nextFence(fence, text.substring(line, end))
+        }
+        if (independent && (definesLink(text, content, end) || hasHtml(text, line, content, end))) independent = false
+
+        if (end == text.length) return Cuts(starts, independent)
+        line = end + 1
+    }
+}
+
+/** Whether "[name]:" is at [at]. */
+private fun definesLink(text: String, at: Int, end: Int): Boolean {
+    if (at >= end || text[at] != '[') return false
+    val close = text.indexOf(']', at + 1)
+    return close > at + 1 && text.getOrNull(close + 1) == ':'
+}
+
+private val HTML_OVER_EMPTY_LINES = listOf("!", "?", "pre", "script", "style", "textarea")
+
+private fun hasHtml(text: String, line: Int, content: Int, end: Int): Boolean {
+    var at = text.indexOf('<', line)
+    while (at != -1 && at < end) {
+        if (HTML_OVER_EMPTY_LINES.any { text.startsWith(it, at + 1, ignoreCase = true) }) return true
+        // At the start of a line any tag begins a block of HTML.
+        if (at == content) {
+            val name = if (text.getOrNull(at + 1) == '/') at + 2 else at + 1
+            val isMark = text.startsWith("mark", name, ignoreCase = true) &&
+                text.getOrNull(name + 4)?.let { it.isLetterOrDigit() || it == '_' } != true
+            val isTag = name == at + 2 || text.getOrNull(name)?.let { it in 'a'..'z' || it in 'A'..'Z' } == true
+            if (isTag && !isMark) return true
+        }
+        at = text.indexOf('<', at + 1)
+    }
+    return false
+}
 
 /**
  * [markdownHighlight] for a text being typed: a long one is styled piece by piece, and the pieces that
@@ -257,13 +287,12 @@ internal val NEEDS_WHOLE = Regex(
 internal class PieceStyler(
     private val palette: KeepItPalette,
     private val metrics: LineMetrics = LineMetrics.Roboto,
-    private val least: Int = PIECE,
 ) {
     private var known = emptyMap<String, List<AnnotatedString.Range<SpanStyle>>>()
 
-    fun style(source: String): AnnotatedString {
-        val starts = pieceStarts(source, least)
-        if (starts.size == 1 || NEEDS_WHOLE.containsMatchIn(source)) return markdownHighlight(source, palette, metrics)
+    fun style(source: String, cuts: Cuts): AnnotatedString {
+        val starts = cuts.starts
+        if (starts.size == 1 || !cuts.independent) return markdownHighlight(source, palette, metrics)
 
         val now = HashMap<String, List<AnnotatedString.Range<SpanStyle>>>()
         val spans = ArrayList<AnnotatedString.Range<SpanStyle>>()

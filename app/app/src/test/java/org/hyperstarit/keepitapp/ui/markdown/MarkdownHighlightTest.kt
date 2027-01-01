@@ -110,7 +110,7 @@ class MarkdownHighlightTest {
         val cut = inPieces(styled)
         val pieces = cut.pieces()
 
-        assertTrue("${pieces.size} pieces", pieces.size in 3..source.length / 1000)
+        assertTrue("${pieces.size} pieces", pieces.size in 3..source.length / 500)
         assertEquals(source.length, cut.length)
         assertEquals(styled.spanStyles, cut.spanStyles)
         assertEquals(cut.text, pieces.joinToString(""))
@@ -135,18 +135,19 @@ class MarkdownHighlightTest {
             "~~~\n# not a title\n~~~", "    indented\n\n    code", "| a | b |\n|---|---|\n| 1 | 2 |", "Title\n===",
             "[label](https://x.y) and `code`", "<mark data-color=\"green\">lit</mark> https://bare.example", "***", "<div>\nhtml\n</div>",
             "```\nnever closed", "[x]: https://x.y", "see [x]", "<!-- a\n\ncomment -->", "- ```\n  open", "> ```\n> x\n> ```",
-            "1. a\n   ~~~\n   b\n\n   ~~~", "````\n```\n````", "``` not `code`", "-",
+            "1. a\n   ~~~\n   b\n\n   ~~~", "````\n```\n````", "``` not `code`", "-", "> [x]: quoted", "</mark> end", "<marker>", "a <b>x</b>", "1 < 2", "<3 you", "*<span>*",
         )
         val random = kotlin.random.Random(3)
         // One styler throughout, as in the editor: each text finds the styles of the one before.
-        val styler = PieceStyler(dim, least = 12)
+        val styler = PieceStyler(dim)
         var cut = 0
         repeat(6000) {
             val source = List(random.nextInt(2, 9)) { blocks.random(random) }
                 .joinToString("") { it + if (random.nextInt(4) == 0) "\n" else "\n".repeat(random.nextInt(2, 4)) }
-            if (pieceStarts(source, 12).size > 1 && !NEEDS_WHOLE.containsMatchIn(source)) cut++
+            val cuts = cutsOf(source, least = 12)
+            if (cuts.starts.size > 1 && cuts.independent) cut++
             val whole = markdownHighlight(source, dim)
-            val pieced = styler.style(source)
+            val pieced = styler.style(source, cuts)
             assertEquals(source, pieced.text)
             assertEquals(source, whole.spanStyles.map { it.toString() }.sorted(), pieced.spanStyles.map { it.toString() }.sorted())
         }

@@ -921,7 +921,7 @@ fun EditorScreen(
                     value = body,
                     // Enter inside a list starts the next item (or ends the list on an empty one).
                     onValueChange = {
-                        Perf.action("Text note, typing")
+                        if (it.text != body.text) Perf.action("Text note, typing")
                         body = continueListOnEnter(body, it).capped(NoteLimits.BODY)
                     },
                     modifier = Modifier.fillMaxWidth(),

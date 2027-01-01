@@ -1,10 +1,16 @@
 package org.hyperstarit.keepitapp.ui.notes
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
@@ -15,10 +21,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -30,6 +40,8 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -42,6 +54,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import org.hyperstarit.keepitapp.BuildConfig
 import org.hyperstarit.keepitapp.dev.Perf
 import org.hyperstarit.keepitapp.ui.markdown.BODY_LINE_HEIGHT
@@ -54,6 +67,10 @@ import org.hyperstarit.keepitapp.ui.markdown.isOnEmptyLineAbove
 import org.hyperstarit.keepitapp.ui.theme.KeepItColors
 import org.hyperstarit.keepitapp.ui.theme.LocalKeepItPalette
 import org.hyperstarit.keepitapp.ui.theme.noteSp
+
+/** From the field's edges to its text. */
+private val INSET_X = 16.dp
+private val INSET_Y = 8.dp
 
 /** How long the cursor shows, and then doesn't. */
 private const val CURSOR_BLINK_MS = 500L
@@ -107,6 +124,31 @@ internal fun BodyField(
             blinkOn = !blinkOn
         }
     }
+    // For what runs outside composition: the state as it is then.
+    val current by rememberUpdatedState(value)
+    val focusedNow by rememberUpdatedState(isFocused)
+    val change by rememberUpdatedState(onValueChange)
+
+    // The keyboard takes its room from the page, and can open over the line that was tapped.
+    val cursorInView = remember { BringIntoViewRequester() }
+    val keyboard = WindowInsets.ime
+    val density = LocalDensity.current
+    LaunchedEffect(isFocused, density) {
+        if (!isFocused) return@LaunchedEffect
+        var before = keyboard.getBottom(density)
+        snapshotFlow { keyboard.getBottom(density) }.collectLatest { height ->
+            val isOpening = height > before
+            before = height
+            if (!isOpening) return@collectLatest
+            withFrameNanos { } // the page has made room by then
+            val text = layout ?: return@collectLatest
+            val at = current.selection.max
+            if (at > text.layoutInput.text.length) return@collectLatest
+            val line = text.getCursorRect(at)
+            val room = with(density) { 24.dp.toPx() }
+            cursorInView.bringIntoView(Rect(line.left, line.top - room, line.left + 1f, line.bottom + room))
+        }
+    }
     val cursorColor = KeepItColors.AccentInk
     val selectionColors = LocalTextSelectionColors.current
     val noSelection = remember(selectionColors) {
@@ -125,11 +167,11 @@ internal fun BodyField(
             minLines = 6,
             onTextLayout = { layout = it },
             decorationBox = { field ->
-                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = INSET_X, vertical = INSET_Y)) {
                     if (value.text.isEmpty()) Text("Take a note…", style = style.copy(color = KeepItColors.TextFaint))
                     Box(
                         propagateMinConstraints = true,
-                        modifier = Modifier.fillMaxWidth().timeLayout().drawWithContent {
+                        modifier = Modifier.fillMaxWidth().bringIntoViewRequester(cursorInView).timeLayout().drawWithContent {
                             // The styling adds no characters, so positions in the two are the same. For
                             // a moment the layout can be that of the text before the last key press.
                             val text = layout?.takeIf { value.selection.max <= it.layoutInput.text.length }
@@ -166,7 +208,19 @@ internal fun BodyField(
                     }
                 }
             },
-            modifier = modifier.onPreviewKeyEvent { event ->
+            modifier = modifier.pointerInput(Unit) {
+                // On getting the focus the field scrolls to the cursor it has then, and only after that
+                // takes the one of the tap: in a note just opened, that went to the start of it. So the
+                // cursor goes to the finger first, before anyone can see it.
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val text = layout
+                    if (!focusedNow && text != null && text.layoutInput.text.length == current.text.length) {
+                        val at = text.getOffsetForPosition(down.position - Offset(INSET_X.toPx(), INSET_Y.toPx()))
+                        change(current.copy(selection = TextRange(at)))
+                    }
+                }
+            }.onPreviewKeyEvent { event ->
                 // From the empty line between two pieces of a long text, which the field takes for
                 // the line below it, the keys would stay where they are or go one line too far.
                 val at = value.selection.start
