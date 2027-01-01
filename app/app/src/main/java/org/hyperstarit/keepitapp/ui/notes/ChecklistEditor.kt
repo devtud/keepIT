@@ -117,6 +117,7 @@ import org.hyperstarit.keepitapp.data.draggedAmong
 import org.hyperstarit.keepitapp.data.draggedWith
 import org.hyperstarit.keepitapp.data.dropAt
 import org.hyperstarit.keepitapp.data.edgeScroll
+import org.hyperstarit.keepitapp.data.givingWay
 import org.hyperstarit.keepitapp.data.insertionIndexAfter
 import org.hyperstarit.keepitapp.data.isEnterTyped
 import org.hyperstarit.keepitapp.data.newChecklistRowId
@@ -497,11 +498,16 @@ internal class ChecklistState(
         val rests = among.map { spans[items[it].localId] ?: return null }
 
         val origin = among.count { it < index }
+        // A group gives way as one to a row that has sub-items of its own.
+        val units = dtos.givingWay(index, among)
         val slot = dragSlot(
             origin = origin,
             top = blockTop + dragged.down,
             bottom = blockBottom + dragged.down,
-            middles = rests.map { (it.start + it.endInclusive) / 2f },
+            middles = units.map { unit ->
+                val first = units.indexOf(unit)
+                (rests[first].start + rests[units.lastIndexOf(unit)].endInclusive) / 2f
+            },
         )
         val push = when {
             dragged.across >= nestThresholdPx -> 1

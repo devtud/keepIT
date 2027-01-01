@@ -12,6 +12,8 @@ app. Earlier versions are on the [releases page](https://github.com/Richy1989/ke
 
 ### 🐛 Fixes
 
+- Dragging a checklist item that has sub-items could leave them to the item above, when it was let go among
+  the sub-items of another or drifted to the side. In the Android app it now always keeps them — fixed.
 - Tapping somewhere in a text note to edit it scrolled the Android app to the start of the note — fixed. The
   line you tapped also stays in view when the keyboard opens.
 

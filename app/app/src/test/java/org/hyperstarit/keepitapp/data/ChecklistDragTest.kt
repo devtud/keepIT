@@ -47,8 +47,50 @@ class ChecklistDragTest {
     }
 
     @Test
-    fun `a parent pushed to the right has its sub-items beside it`() {
-        assertEquals("A -B -c -d E", drag("A B -c -d E", "B", push = 1))
+    fun `a parent keeps its sub-items, so it is never nested itself`() {
+        assertEquals("A B -c -d E", drag("A B -c -d E", "B", push = 1))
+        // Nor by drifting to the side on the way up or down.
+        assertEquals("A E B -c -d", drag("A B -c -d E", "B", slot = 2, push = 1))
+        // A ticked sub-item that isn't on show counts as well.
+        assertEquals("A B -c*", drag("A B -c*", "B", push = 1))
+    }
+
+    /** Drags [row] by so many rows' heights and lets go, as the editor does it: rows of 40 each. */
+    private fun dragBy(spec: String, row: String, rowsDown: Float, push: Int = 0): String {
+        val rows = list(spec)
+        val index = rows.indexOfFirst { it.text == row }
+        val among = rows.draggedAmong(index)
+        val units = rows.givingWay(index, among)
+        val middles = units.map { unit ->
+            val places = among.filterIndexed { i, _ -> units[i] == unit }
+            (places.first() * 40f + (places.last() + 1) * 40f) / 2
+        }
+        val top = index * 40f + rowsDown * 40f
+        val slot = dragSlot(among.count { it < index }, top, top + rows.draggedWith(index).size * 40f, middles)
+        return rows.placedAs(rows.withRowDropped(index, rows.dropAt(index, slot, push, canNest = true))).spec()
+    }
+
+    @Test
+    fun `a parent goes past whole groups, and into none`() {
+        val list = "A -a B -b C -c D"
+        // Down over C: between it and its sub-item there is no stop.
+        assertEquals("A -a B -b C -c D", dragBy(list, "B", 0.9f))
+        assertEquals("A -a C -c B -b D", dragBy(list, "B", 1.1f))
+        assertEquals("A -a C -c D B -b", dragBy(list, "B", 2.6f))
+        // And up over A.
+        assertEquals("A -a B -b C -c D", dragBy(list, "B", -0.9f))
+        assertEquals("B -b A -a C -c D", dragBy(list, "B", -1.1f))
+        // However far, and however crooked: every sub-item keeps its parent.
+        for (row in listOf("A", "B", "C")) for (push in -1..1) for (tenths in -80..80) {
+            val after = dragBy(list, row, tenths / 10f, push)
+            for (pair in listOf("A -a", "B -b", "C -c")) assertTrue("$row by $tenths/10, $push: $after", pair in after)
+        }
+    }
+
+    @Test
+    fun `a row without sub-items still goes anywhere`() {
+        assertEquals("A -a B -D -b", dragBy("A -a B -b D", "D", -0.6f))
+        assertEquals("A -a D B -b", dragBy("A -a B -b D", "D", -1.6f))
     }
 
     @Test

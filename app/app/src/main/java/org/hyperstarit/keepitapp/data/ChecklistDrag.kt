@@ -25,8 +25,17 @@ fun List<ChecklistItemDto>.draggedAmong(index: Int): List<Int> {
 }
 
 /**
+ * What gives way as one while [index] is dragged [among] these rows: for each of them, the same number
+ * as the others of its group. A row without sub-items goes between any two. One with sub-items goes past
+ * whole groups: there is one level only, so among the sub-items of another its own would be lost to it.
+ */
+fun List<ChecklistItemDto>.givingWay(index: Int, among: List<Int>): List<Int> =
+    if (childIndicesOf(index).isEmpty()) among else among.map { headOf(it) }
+
+/**
  * The slot under a dragged block that now reaches from [top] to [bottom]. [middles] are the middles
- * of the other rows **where they rest**, not where they have moved to, and [origin] is the slot the
+ * of the other rows **where they rest**, not where they have moved to (rows [givingWay] as one have one
+ * middle), and [origin] is the slot the
  * drag started from. A row gives way once the block's leading edge is past its middle, and comes
  * back at the same point, so a finger held still never makes two rows flicker.
  */
@@ -73,7 +82,8 @@ private fun List<ChecklistItemDto>.landsInGroup(index: Int, among: List<Int>, sl
  * To the right it becomes a sub-item of the row above, to the left it stops being one, and a push
  * that can do neither does nothing. Without a push it keeps its level, except that a row let go
  * between the sub-items of a group joins the group rather than taking the rest of it over, and the
- * first row is never a sub-item. [canNest] is false when the server wouldn't keep a new indent.
+ * first row is never a sub-item. A row with sub-items of its own is never made one: they would no longer
+ * be its. [canNest] is false when the server wouldn't keep a new indent.
  */
 fun List<ChecklistItemDto>.dropAt(index: Int, slot: Int, push: Int, canNest: Boolean): ChecklistDrop {
     val among = draggedAmong(index)
@@ -82,6 +92,7 @@ fun List<ChecklistItemDto>.dropAt(index: Int, slot: Int, push: Int, canNest: Boo
     val hasRowAbove = slot > 0
 
     val indent = when {
+        childIndicesOf(index).isNotEmpty() -> 0
         isSub && push < 0 -> 0
         landsInGroup(index, among, slot) -> 1
         isSub -> if (hasRowAbove || slot == origin) 1 else 0
@@ -93,8 +104,7 @@ fun List<ChecklistItemDto>.dropAt(index: Int, slot: Int, push: Int, canNest: Boo
 
 /**
  * The list after the row at [index] is let go at [drop]. A parent takes its whole group along, also
- * the sub-items in the other half; become a sub-item itself, it has them beside it. A drop where the
- * row already is changes nothing.
+ * the sub-items in the other half. A drop where the row already is changes nothing.
  */
 fun List<ChecklistItemDto>.withRowDropped(index: Int, drop: ChecklistDrop): List<PlacedRow> {
     val rows = mapIndexed { at, item -> PlacedRow(at, item.indentLevel()) }

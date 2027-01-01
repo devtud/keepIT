@@ -1350,7 +1350,8 @@ A note is one of several **types**, and any note can carry a background color an
    the sub-items of a group, which it then joins. Holding a row that isn't being edited drags it just
    as the handle does, and a swipe is the sideways half alone. The other rows make room while it is dragged, and
    the list itself changes only when it is let go, so nothing halfway is saved or merged; what is
-   shown and what comes of it are one rule (`data/ChecklistDrag.kt`, `ChecklistDragTest`). Indenting a parent that already has sub-items brings
+   shown and what comes of it are one rule (`data/ChecklistDrag.kt`, `ChecklistDragTest`). There, a row with
+   sub-items goes past whole groups and is never nested, so it always keeps them. On the web, indenting a parent that already has sub-items brings
    the whole block under the previous top-level row: its children are already one level down, so they
    become siblings of the parent rather than a second nesting level. A parent with sub-items is checked
    when all of them are; its box checks or clears the whole group, while a child only changes itself
