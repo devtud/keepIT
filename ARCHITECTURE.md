@@ -1336,7 +1336,8 @@ A note is one of several **types**, and any note can carry a background color an
    the editor's handle horizontally. On the web a vertical drop takes the target's level too, so a row
    can leave an indent without a separate outdent gesture. In the app the two directions are one
    gesture: a row keeps its level wherever it goes, unless it is pushed to the side or let go between
-   the sub-items of a group, which it then joins. The other rows make room while it is dragged, and
+   the sub-items of a group, which it then joins. Holding a row that isn't being edited drags it just
+   as the handle does, and a swipe is the sideways half alone. The other rows make room while it is dragged, and
    the list itself changes only when it is let go, so nothing halfway is saved or merged; what is
    shown and what comes of it are one rule (`data/ChecklistDrag.kt`, `ChecklistDragTest`). Indenting a parent that already has sub-items brings
    the whole block under the previous top-level row: its children are already one level down, so they

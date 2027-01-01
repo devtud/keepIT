@@ -74,13 +74,18 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -97,6 +102,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -177,8 +183,11 @@ internal class EditableItem(
 private val SCROLL_EDGE = 64.dp
 private val SCROLL_PER_SECOND = 700.dp
 
-/** A row being dragged by its handle; [id] and the keys below are [EditableItem.localId]s. */
-internal class RowDrag(val id: Long, val grabbedAt: Float) {
+/**
+ * A row being dragged, by its handle or held by its text, or swiped sideways ([isSwipe]); [id] and
+ * the keys below are [EditableItem.localId]s.
+ */
+internal class RowDrag(val id: Long, val grabbedAt: Float, val isSwipe: Boolean) {
     /** How far the finger has gone down (or up) and to the side. */
     var down by mutableFloatStateOf(0f)
     var across = 0f
@@ -195,7 +204,7 @@ internal class RowDrag(val id: Long, val grabbedAt: Float) {
 }
 
 /** Rows just let go, gliding from under the finger to their place in the list. */
-internal class RowSettling(val id: Long, val block: Set<Long>, x: Float, y: Float) {
+internal class RowSettling(val id: Long, val block: Set<Long>, val isSwipe: Boolean, x: Float, y: Float) {
     val x = Animatable(x)
     val y = Animatable(y)
 }
@@ -396,14 +405,17 @@ internal class ChecklistState(
         if (drag?.id == item.localId) drag = null
     }
 
-    /** [grabbedAt] is how far below the row's top the finger is. */
-    fun startDrag(item: EditableItem, grabbedAt: Float) {
+    /**
+     * Takes hold of a row, [grabbedAt] below its top. A swipe ([isSwipe]) only nests it or takes it
+     * out, so it is not lifted off the list and doesn't scroll it.
+     */
+    fun startDrag(item: EditableItem, grabbedAt: Float, isSwipe: Boolean = false) {
         typing = null
         settling = null
-        val dragged = RowDrag(item.localId, grabbedAt)
+        val dragged = RowDrag(item.localId, grabbedAt, isSwipe)
         drag = dragged
         dragBy(Offset.Zero)
-        scope.launch { scrollAtEdges(dragged) }
+        if (!isSwipe) scope.launch { scrollAtEdges(dragged) }
     }
 
     /** Scrolls the note for as long as the row is held near the top or the bottom of it. */
@@ -513,7 +525,7 @@ internal class ChecklistState(
     }
 
     private fun settle(dragged: RowDrag, block: Set<Long>, x: Float, y: Float) {
-        val rows = RowSettling(dragged.id, block, x, y)
+        val rows = RowSettling(dragged.id, block, dragged.isSwipe, x, y)
         settling = rows
         scope.launch {
             coroutineScope {
@@ -629,7 +641,7 @@ private fun ChecklistRow(
     val drag = state.drag
     val held = drag?.takeIf { item.localId in it.block }
     val settling = state.settling?.takeIf { item.localId in it.block }
-    val lifted = held != null || settling != null
+    val lifted = (held != null && !held.isSwipe) || (settling != null && !settling.isSwipe)
     // Starts at 0 with each drag and is gone with it, so that the moment a drag ends the rows are
     // drawn where the list now has them rather than gliding there a second time.
     val shift = remember(drag) { Animatable(0f) }
@@ -787,23 +799,7 @@ private fun ItemText(
                 item.isFocused = it.isFocused
                 if (!it.isFocused && state.typing == item.localId) state.typing = null
             }
-            // The tap that enters a row puts the caret behind its text, ready to extend it, wherever
-            // the finger landed. The field places its own caret in the Main pass, so this waits for
-            // Final. A tap in the row being edited still aims the caret, and a word selected by a
-            // long press stays selected.
-            .pointerInput(item, canEdit) {
-                if (!canEdit) return@pointerInput
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    val wasFocused = item.isFocused
-                    do {
-                        val event = awaitPointerEvent(PointerEventPass.Final)
-                    } while (event.changes.any { it.pressed })
-                    if (!wasFocused && item.isFocused && item.value.selection.collapsed) {
-                        item.value = item.value.copy(selection = TextRange(item.text.length))
-                    }
-                }
-            }
+            .rowTouch(state, item, canEdit)
             .onPreviewKeyEvent { event ->
                 if (!canEdit || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key) {
@@ -825,6 +821,92 @@ private fun ItemText(
                 }
             },
     )
+}
+
+/** What a finger put on a row's text turns out to do. */
+private enum class RowTouch { TAP, SWIPE, HOLD, OTHER }
+
+/**
+ * The touches of a row's text. A tap starts editing it, with the caret behind the text, ready to
+ * extend it, wherever the finger landed; holding it drags the row; a swipe to the side nests it or
+ * takes it out. In the row being edited a tap aims the caret and holding selects text, as in any
+ * text field, and only the swipe is the same.
+ *
+ * The field would take all of these for itself, so they are watched on their way down to it (the
+ * Initial pass), and what isn't for it is consumed. It pays no attention to a finger whose first
+ * touch was; the page does, and still scrolls by it.
+ */
+@Composable
+private fun Modifier.rowTouch(state: ChecklistState, item: EditableItem, canEdit: Boolean): Modifier {
+    val haptics = LocalHapticFeedback.current
+    return pointerInput(state, item, canEdit) {
+        if (!canEdit) return@pointerInput
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            // Taken by the page already: the touch that stops it scrolling.
+            if (down.isConsumed) return@awaitEachGesture
+            val editing = item.isFocused
+            if (!editing) down.consume()
+
+            val touch = awaitRowTouch(down)
+            when {
+                touch == RowTouch.SWIPE -> state.startDrag(item, grabbedAt = down.position.y, isSwipe = true)
+                editing -> return@awaitEachGesture
+                touch == RowTouch.HOLD -> {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    state.startDrag(item, grabbedAt = down.position.y)
+                }
+                touch == RowTouch.TAP -> {
+                    item.value = item.value.copy(selection = TextRange(item.text.length))
+                    item.focusRequester.requestFocus()
+                    return@awaitEachGesture
+                }
+                else -> return@awaitEachGesture
+            }
+
+            var released = false
+            try {
+                while (!released) {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                    val moved = change.positionChange()
+                    change.consume()
+                    released = !change.pressed
+                    if (!released) state.dragBy(if (touch == RowTouch.SWIPE) moved.copy(y = 0f) else moved)
+                }
+            } finally {
+                if (released) state.endDrag() else state.cancelDrag()
+            }
+        }
+    }
+}
+
+/** Waits until it is clear what the finger that came [down] does. */
+private suspend fun AwaitPointerEventScope.awaitRowTouch(down: PointerInputChange): RowTouch {
+    val slop = viewConfiguration.touchSlop
+    // No answer in time is one too: the finger is still there and has hardly moved.
+    return withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+        var moved = Offset.Zero
+        var touch: RowTouch? = null
+        while (touch == null) {
+            val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+            val change = changes.firstOrNull { it.id == down.id }
+            if (change == null || changes.size > 1 || change.isConsumed) {
+                touch = RowTouch.OTHER
+            } else if (!change.pressed) {
+                touch = RowTouch.TAP
+            } else {
+                moved += change.positionChange()
+                if (abs(moved.x) > slop && abs(moved.x) > abs(moved.y)) {
+                    change.consume()
+                    touch = RowTouch.SWIPE
+                } else if (abs(moved.y) > slop) {
+                    // Up or down is the page's, to scroll.
+                    touch = RowTouch.OTHER
+                }
+            }
+        }
+        touch
+    } ?: RowTouch.HOLD
 }
 
 /** Whether the text has a line above (or below) the one the caret is on. */

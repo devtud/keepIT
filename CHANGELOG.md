@@ -16,7 +16,8 @@ app. Earlier versions are on the [releases page](https://github.com/Richy1989/ke
 - Checklists in the Android app: a long item wraps onto more lines instead of scrolling sideways, the
   other items make room while you drag one, the list scrolls when you hold it near the edge, and the
   rows stand closer together. Drag an item to the right to nest it under the one above, to the left to
-  take it out again; it now keeps its level when you only move it up or down.
+  take it out again; it now keeps its level when you only move it up or down. Besides the handle, you
+  can hold an item anywhere to drag it, and swipe it sideways to nest it or take it out.
 - Lists in a text note can be nested: two new formatting buttons move the item you are in (or all
   selected ones) in and out, with what is nested under it, and put the numbers in order. Enter on an
   empty nested item moves it out one level. Web and Android.
