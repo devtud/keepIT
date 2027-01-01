@@ -1,0 +1,5 @@
+Sign in through your single sign-on provider.
+Checklists: long items wrap, hold an item to drag it while the others make room, and swipe to nest it or take it out.
+Text notes: nested lists with two new buttons, a gap between paragraphs, and a neater cursor and selection.
+Edits by several people merge more reliably, and syncing uses far less data (with the updated server).
+Fixed: a crash when adding several photos at once.
