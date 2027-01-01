@@ -6,6 +6,7 @@ import org.hyperstarit.keepitapp.data.UpdateNoteDto
 import org.hyperstarit.keepitapp.data.offline.PendingOp
 import org.hyperstarit.keepitapp.data.offline.applyOp
 import org.hyperstarit.keepitapp.data.offline.coalesce
+import org.hyperstarit.keepitapp.data.offline.notYetIn
 import org.hyperstarit.keepitapp.data.offline.pendingMedia
 import org.hyperstarit.keepitapp.data.offline.withUploadedMedia
 import org.junit.Assert.assertEquals
@@ -52,6 +53,16 @@ class MediaOpsTest {
         val ops = coalesce(withAttach, PendingOp.Delete("n1"))
 
         assertTrue(ops.filterIsInstance<PendingOp.AttachMedia>().isEmpty())
+    }
+
+    @Test
+    fun `a photo just uploaded is drawn once, though the outbox still has it`() {
+        // The server keeps the id it was queued under, and the editor's strip uses ids as keys.
+        val first = attach("n1", "3f0c9f0e-7c1f-4f0a-9d0e-2f6f0f4b8a11")
+        val second = attach("n1", "8b1d2c3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e")
+        val note = withUploadedMedia(listOf(NoteDto(id = "n1")), "n1", NoteMediaDto(id = first.tempMediaId)).single()
+
+        assertEquals(listOf(second), notYetIn(note.media, listOf(first, second)))
     }
 
     @Test

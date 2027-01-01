@@ -15,6 +15,11 @@ app. Earlier versions are on the [releases page](https://github.com/Richy1989/ke
 
 - The Android app asks for the server first, then shows the ways to sign in that it offers.
 
+### 🐛 Fixes
+
+- The Android app could crash while a photo added to an open note finished uploading, most easily with
+  several at once — fixed.
+
 ### 📦 Deployment & Docs
 
 - New settings for single sign-on: `Auth__Oidc__Authority`, `Auth__Oidc__ClientId`,

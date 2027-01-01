@@ -207,6 +207,15 @@ fun pendingMedia(ops: List<PendingOp>, noteId: String): List<PendingOp.AttachMed
     ops.filterIsInstance<PendingOp.AttachMedia>().filter { it.noteId == noteId }
 
 /**
+ * The attachments of [pending] that [media] doesn't hold yet. For a moment an uploaded one is in both:
+ * it goes into the note before it leaves the outbox, so that it never vanishes in between, and the
+ * server keeps the id it was queued under. Drawn from both it would be there twice, and a lazy list
+ * crashes on two items with one key.
+ */
+fun notYetIn(media: List<NoteMediaDto>, pending: List<PendingOp.AttachMedia>): List<PendingOp.AttachMedia> =
+    pending.filter { op -> media.none { it.id == PendingOp.clientIdOf(op.tempMediaId) } }
+
+/**
  * Adds a just-uploaded image to its cached note, straight from the upload's response.
  *
  * Without this the image had nowhere to render between the upload and the next full fetch: its

@@ -149,6 +149,7 @@ import org.hyperstarit.keepitapp.data.mergeChecklist
 import org.hyperstarit.keepitapp.data.moveCaret
 import org.hyperstarit.keepitapp.data.newChecklistRowId
 import org.hyperstarit.keepitapp.data.offline.changedFields
+import org.hyperstarit.keepitapp.data.offline.notYetIn
 import org.hyperstarit.keepitapp.data.rowsToSave
 import org.hyperstarit.keepitapp.data.splitPastedRow
 import org.hyperstarit.keepitapp.data.suggestFromChecked
@@ -357,7 +358,7 @@ fun EditorScreen(
 
     // Attachments still in the outbox, looked up by the resolved id for the same reason as `live`.
     val pendingByNote by repo.pendingMediaByNote.collectAsState()
-    val pending = note?.let { n -> pendingByNote[repo.resolve(n.id)] }.orEmpty()
+    val pending = notYetIn(live?.media.orEmpty(), note?.let { n -> pendingByNote[repo.resolve(n.id)] }.orEmpty())
 
     val canEdit = note?.canEdit ?: true
     val swatch = noteSwatch(color)
