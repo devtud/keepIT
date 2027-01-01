@@ -45,6 +45,27 @@ public static class WelcomeNote
         This note is yours to keep, change or delete. Happy note-taking! 💙
         """.ReplaceLineEndings("\n");
 
+    /// <summary>
+    /// Gives a new account its welcome note, unless <see cref="SettingKey"/> is off. The account
+    /// exists by now, so a failure here is logged and the sign-up still succeeds: a missing welcome
+    /// must never cost a user their account. No realtime push: a brand-new account has no device
+    /// listening yet.
+    /// </summary>
+    public static async Task AddAsync(AppDbContext db, IConfiguration configuration, ILogger logger, Guid userId)
+    {
+        if (!(configuration.GetValue<bool?>(SettingKey) ?? true)) return;
+        try
+        {
+            db.Notes.Add(For(userId, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not add the welcome note for a new account.");
+            db.ChangeTracker.Clear();
+        }
+    }
+
     /// <summary>A new welcome note owned by <paramref name="ownerId"/>, ready to add to the context.</summary>
     public static Note For(Guid ownerId, DateTime nowUtc)
     {

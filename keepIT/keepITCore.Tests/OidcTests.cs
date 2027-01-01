@@ -1,0 +1,203 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Web;
+using keepITCore.Tests.TestHost;
+using Microsoft.AspNetCore.Mvc.Testing;
+
+namespace keepITCore.Tests;
+
+/// <summary>Single sign-on, from the button to a session, against a provider that signs real tokens.</summary>
+public sealed class OidcTests
+{
+    private const string Password = "Test-password-1";
+
+    /// <summary>A browser: keeps cookies, and shows each redirect instead of following it.</summary>
+    private static HttpClient Browser(KeepItApiFactory api) => api.CreateClient(new WebApplicationFactoryClientOptions
+    {
+        BaseAddress = new Uri("https://notes.test"),
+        AllowAutoRedirect = false,
+    });
+
+    /// <summary>Goes to the provider and back, and returns where the browser ends up.</summary>
+    private static async Task<string> SignInAsync(HttpClient browser, FakeOidcProvider provider)
+    {
+        var start = await browser.GetAsync("/api/auth/oidc/login");
+        Assert.Equal(HttpStatusCode.Redirect, start.StatusCode);
+        var query = HttpUtility.ParseQueryString(start.Headers.Location!.Query);
+        provider.Nonce = query["nonce"];
+
+        var back = await browser.GetAsync($"/api/auth/oidc/callback?code=abc&state={Uri.EscapeDataString(query["state"]!)}");
+        Assert.Equal(HttpStatusCode.Redirect, back.StatusCode);
+        return back.Headers.Location!.ToString();
+    }
+
+    /// <summary>The user of the browser's session, as the web app restores it on a page load.</summary>
+    private static async Task<JsonElement> UserAsync(HttpClient browser)
+    {
+        var refresh = await browser.PostAsync("/api/auth/refresh", null);
+        refresh.EnsureSuccessStatusCode();
+        return (await refresh.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("user");
+    }
+
+    [Fact]
+    public async Task The_browser_goes_to_the_provider_with_pkce_and_the_public_address()
+    {
+        using var provider = new FakeOidcProvider();
+        await using var api = provider.Host();
+
+        var start = await Browser(api).GetAsync("/api/auth/oidc/login");
+
+        Assert.StartsWith(FakeOidcProvider.Issuer + "/authorize?", start.Headers.Location!.ToString());
+        var query = HttpUtility.ParseQueryString(start.Headers.Location.Query);
+        Assert.Equal("https://notes.test/api/auth/oidc/callback", query["redirect_uri"]);
+        Assert.Equal("S256", query["code_challenge_method"]);
+        Assert.Equal("code", query["response_type"]);
+        Assert.Equal("openid profile email", query["scope"]);
+    }
+
+    [Fact]
+    public async Task A_first_sign_in_makes_the_account_and_the_next_finds_it_by_subject()
+    {
+        using var provider = new FakeOidcProvider();
+        // Closed to the sign-up form, which is not what lets someone in here.
+        await using var api = provider.Host(("App:AllowRegistration", "false"));
+        var browser = Browser(api);
+
+        Assert.Equal("https://notes.test/", await SignInAsync(browser, provider));
+        var user = await UserAsync(browser);
+        Assert.Equal("ada@example.com", user.GetProperty("email").GetString());
+        Assert.Equal("Ada", user.GetProperty("displayName").GetString());
+        Assert.False(user.GetProperty("hasPassword").GetBoolean());
+        Assert.Equal("https://notes.test/api/auth/oidc/callback", provider.TokenRequest["redirect_uri"]);
+        Assert.NotEmpty(provider.TokenRequest["code_verifier"]);
+
+        // Another device, after the email changed at the provider: still the same account.
+        provider.Email = "ada@new.example.com";
+        var other = Browser(api);
+        Assert.Equal("https://notes.test/", await SignInAsync(other, provider));
+        Assert.Equal(user.GetProperty("id").GetString(), (await UserAsync(other)).GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task An_email_that_has_an_account_is_refused_not_taken_over()
+    {
+        using var provider = new FakeOidcProvider();
+        await using var api = provider.Host();
+        await api.CreateSignedInClientAsync("ada@example.com");
+        var browser = Browser(api);
+
+        Assert.Equal("https://notes.test/login?sso=email_taken", await SignInAsync(browser, provider));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.PostAsync("/api/auth/refresh", null)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("ada@example.com", false)]
+    public async Task Without_a_proven_email_there_is_no_account(string? email, bool verified)
+    {
+        using var provider = new FakeOidcProvider { Email = email, EmailVerified = verified };
+        await using var api = provider.Host();
+
+        Assert.Equal("https://notes.test/login?sso=no_email", await SignInAsync(Browser(api), provider));
+    }
+
+    [Fact]
+    public async Task With_sign_up_closed_only_known_people_get_in()
+    {
+        using var provider = new FakeOidcProvider();
+        await using var api = provider.Host(("Auth:Oidc:AllowSignUp", "false"));
+
+        Assert.Equal("https://notes.test/login?sso=signup_closed", await SignInAsync(Browser(api), provider));
+    }
+
+    [Fact]
+    public async Task A_callback_this_browser_did_not_start_signs_nobody_in()
+    {
+        using var provider = new FakeOidcProvider();
+        await using var api = provider.Host();
+        var start = await Browser(api).GetAsync("/api/auth/oidc/login");
+        var state = HttpUtility.ParseQueryString(start.Headers.Location!.Query)["state"]!;
+        var victim = Browser(api);
+
+        var back = await victim.GetAsync($"/api/auth/oidc/callback?code=abc&state={Uri.EscapeDataString(state)}");
+
+        Assert.Equal("https://notes.test/login?sso=failed", back.Headers.Location!.ToString());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await victim.PostAsync("/api/auth/refresh", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_token_with_another_nonce_signs_nobody_in()
+    {
+        using var provider = new FakeOidcProvider();
+        await using var api = provider.Host();
+        var browser = Browser(api);
+        var start = await browser.GetAsync("/api/auth/oidc/login");
+        var state = HttpUtility.ParseQueryString(start.Headers.Location!.Query)["state"]!;
+        provider.Nonce = "from-another-sign-in";
+
+        var back = await browser.GetAsync($"/api/auth/oidc/callback?code=abc&state={Uri.EscapeDataString(state)}");
+
+        Assert.Equal("https://notes.test/login?sso=failed", back.Headers.Location!.ToString());
+    }
+
+    [Fact]
+    public async Task A_provider_that_is_down_is_said_so_on_the_sign_in_page()
+    {
+        using var provider = new FakeOidcProvider { Down = true };
+        await using var api = provider.Host();
+
+        var start = await Browser(api).GetAsync("/api/auth/oidc/login");
+
+        Assert.Equal("https://notes.test/login?sso=unavailable", start.Headers.Location!.ToString());
+    }
+
+    [Fact]
+    public async Task Sso_only_refuses_every_password_endpoint_and_says_so_in_meta()
+    {
+        using var provider = new FakeOidcProvider();
+        await using var api = provider.Host(("Auth:PasswordLogin", "false"));
+        var browser = Browser(api);
+        const string email = "eve@example.com";
+
+        foreach (var (path, body) in new (string, object)[]
+        {
+            ("register", new { email, password = Password }),
+            ("login", new { email, password = Password }),
+            ("forgot-password", new { email }),
+            ("reset-password", new { email, token = "t", newPassword = Password }),
+        })
+            Assert.Equal(HttpStatusCode.Forbidden, (await browser.PostAsJsonAsync($"/api/auth/{path}", body)).StatusCode);
+
+        var meta = await browser.GetFromJsonAsync<JsonElement>("/api/meta");
+        Assert.False(meta.GetProperty("passwordLogin").GetBoolean());
+        Assert.False(meta.GetProperty("registration").GetBoolean());
+        Assert.Equal("Test SSO", meta.GetProperty("ssoName").GetString());
+        Assert.Equal("https://notes.test/", await SignInAsync(browser, provider));
+    }
+
+    [Fact]
+    public async Task Without_a_provider_nothing_changes()
+    {
+        await using var api = new KeepItApiFactory();
+        var browser = Browser(api);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/api/auth/oidc/login")).StatusCode);
+        var meta = await browser.GetFromJsonAsync<JsonElement>("/api/meta");
+        Assert.True(meta.GetProperty("passwordLogin").GetBoolean());
+        Assert.True(meta.GetProperty("registration").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, meta.GetProperty("ssoName").ValueKind);
+    }
+
+    [Theory]
+    [InlineData("Auth:PasswordLogin", "false")]           // nobody could sign in
+    [InlineData("Auth:Oidc:ClientId", "keepit")]          // no provider
+    [InlineData("Auth:Oidc:Authority", "https://sso.test")] // no client
+    public void A_half_done_configuration_stops_the_start(string key, string value)
+    {
+        using var api = new KeepItApiFactory();
+        api.Settings[key] = value;
+
+        Assert.ThrowsAny<InvalidOperationException>(() => api.CreateClient());
+    }
+}

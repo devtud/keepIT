@@ -1,9 +1,12 @@
-import { useState, type FormEvent, type InputHTMLAttributes } from 'react';
+import { useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { TwoFactorRequiredError, useAuth } from '../auth/AuthContext';
+import { ssoErrorMessage } from '../auth/ssoError';
 import { api } from '../api/client';
 import { apiErrorMessage } from '../lib/apiError';
 import { BrandMark } from '../components/BrandMark';
 import { ABOUT } from '../features/about/content';
+import { useServerMeta } from '../features/settings/queries';
 
 type Mode = 'login' | 'register' | 'forgot';
 
@@ -15,14 +18,23 @@ const TERMS_URL = ABOUT.links.find((link) => link.id === 'terms')!.url;
  *
  * An account with two-factor authentication on signs in in two steps: the password, then — once the
  * server has said it was right — the code from the authenticator app. The second step sends the
- * whole sign-in again with the code, so nothing is held on the server in between. */
+ * whole sign-in again with the code, so nothing is held on the server in between.
+ *
+ * A server with single sign-on gets a button for it, which leaves for the provider; one that takes
+ * nothing else shows only that. The server comes back here with a code when it didn't work. */
 export function AuthPage() {
   const { login, register } = useAuth();
+  const { search } = useLocation();
+  const meta = useServerMeta();
+  const ssoName = meta.data?.ssoName;
+  // If the server can't answer, the page is the plain one it always was.
+  const passwordLogin = meta.data?.passwordLogin ?? true;
+  const registration = meta.data?.registration ?? true;
   const [mode, setMode] = useState<Mode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => ssoErrorMessage(search));
   const [busy, setBusy] = useState(false);
   // Forgot mode: true once the request went through — the form is replaced by the confirmation.
   const [resetRequested, setResetRequested] = useState(false);
@@ -72,6 +84,10 @@ export function AuthPage() {
     }
   }
 
+  // Nothing for the moment the answer takes, or a server with only single sign-on would flash a
+  // password form first.
+  if (meta.isPending && meta.failureCount === 0) return <div className="min-h-full bg-canvas" />;
+
   return (
     <div className="grid min-h-full place-items-center bg-canvas px-4">
       <div className="w-full max-w-sm">
@@ -93,7 +109,23 @@ export function AuthPage() {
             {mode === 'forgot' && "Enter your account email and we'll send you a reset link."}
           </p>
 
-          {mode === 'forgot' && resetRequested ? (
+          {ssoName && mode !== 'forgot' && !codeStep && (
+            <div className="mt-6">
+              {!passwordLogin && error && <ErrorText>{error}</ErrorText>}
+              {/* A link, not a request: the browser itself goes to the provider and comes back. */}
+              <a
+                href="/api/auth/oidc/login"
+                className="focus-ring mt-2 block w-full rounded-lg bg-accent px-4 py-2.5 text-center text-sm font-semibold text-black transition hover:bg-accent-strong"
+              >
+                Sign in with {ssoName}
+              </a>
+              {passwordLogin && (
+                <p className="mt-5 text-center text-xs text-text-muted">or with your email</p>
+              )}
+            </div>
+          )}
+
+          {!passwordLogin ? null : mode === 'forgot' && resetRequested ? (
             <div className="mt-6 space-y-4">
               <p aria-live="polite" className="rounded-lg bg-accent/10 px-3 py-2 text-sm text-accent-ink">
                 If an account exists for <span className="font-medium">{email}</span>, a reset link
@@ -125,11 +157,7 @@ export function AuthPage() {
                 Lost your phone? Enter one of your recovery codes instead.
               </p>
 
-              {error && (
-                <p role="alert" className="rounded-lg bg-danger-bg px-3 py-2 text-sm text-danger">
-                  {error}
-                </p>
-              )}
+              {error && <ErrorText>{error}</ErrorText>}
 
               <button
                 type="submit"
@@ -194,13 +222,7 @@ export function AuthPage() {
                 </div>
               )}
 
-              {error && (
-                // role="alert" so the failure is announced — a plain <p> appearing changes nothing
-                // an assistive tech will read, and focus stays on the submit button.
-                <p role="alert" className="rounded-lg bg-danger-bg px-3 py-2 text-sm text-danger">
-                  {error}
-                </p>
-              )}
+              {error && <ErrorText>{error}</ErrorText>}
 
               <button
                 type="submit"
@@ -246,7 +268,7 @@ export function AuthPage() {
                 Sign in
               </button>
             </>
-          ) : (
+          ) : registration ? (
             <>
               {mode === 'login' ? "Don't have an account? " : 'Already have an account? '}
               <button
@@ -257,10 +279,22 @@ export function AuthPage() {
                 {mode === 'login' ? 'Sign up' : 'Sign in'}
               </button>
             </>
-          )}
+          ) : null}
         </p>
       </div>
     </div>
+  );
+}
+
+/**
+ * Why signing in didn't work. role="alert" so it is announced — a plain <p> appearing changes nothing
+ * an assistive tech will read, and focus stays on the submit button.
+ */
+function ErrorText({ children }: { children: ReactNode }) {
+  return (
+    <p role="alert" className="rounded-lg bg-danger-bg px-3 py-2 text-sm text-danger">
+      {children}
+    </p>
   );
 }
 

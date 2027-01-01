@@ -269,6 +269,21 @@ the API issues tokens.
   blue Markdown note with things to try and the GitHub link for questions, an ordinary note
   in every other way. `App__WelcomeNote=false` leaves new accounts empty; so do test hosts,
   where most tests count the notes they make.
+- `GET /oidc/login` and `GET /oidc/callback` — **single sign-on** (`Auth/Oidc/`), on when
+  `Auth__Oidc__Authority` is set. Pages for the browser, not calls for a client, so they are not in the
+  OpenAPI document. ASP.NET Core's own handler does the protocol (code flow with PKCE, state, nonce,
+  ID token checks); `OnTicketReceived` then sets the same refresh cookie a password sign-in does and
+  sends the browser to the app, which restores the session as on any page load. So there is one kind
+  of session, and the provider's tokens are not kept. The redirect address is built from
+  `App__PublicBaseUrl`, never from the request.
+  An account is found by **issuer + subject** in `AspNetUserLogins`. The first sign-in makes one
+  (unless `Auth__Oidc__AllowSignUp=false`), with the provider's email, which must not be marked
+  unverified, since people share by email. An email that already has an account is **refused, not
+  linked**: keepIT never verifies the address of a password sign-up, so a stranger could have
+  registered it first and would share the account with its owner. Such an account has no password
+  (`UserDto.hasPassword`), so the clients hide what asks for one, and a reset link is never sent for it.
+  `Auth__PasswordLogin=false` turns off register, login and both reset endpoints (403). `GET /api/meta`
+  tells the sign-in pages what to show. A failure comes back as `/login?sso=<code>` (`OidcErrors`).
 - `POST /login` — credentials → access token + refresh cookie. Failed attempts count toward
   Identity's per-account **lockout**; a locked account gets the same generic 401 as bad
   credentials (no account/lock-state enumeration). An address without an account costs the same

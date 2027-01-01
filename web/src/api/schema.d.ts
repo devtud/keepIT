@@ -2199,6 +2199,9 @@ export interface components {
         };
         MetaDto: {
             version: string;
+            passwordLogin: boolean;
+            registration: boolean;
+            ssoName?: null | string;
         };
         MoveNoteDto: {
             /** Format: uuid */
@@ -2415,6 +2418,7 @@ export interface components {
             id: string;
             email: string;
             displayName?: null | string;
+            hasPassword: boolean;
         };
         UserNotificationDto: {
             /** Format: uuid */

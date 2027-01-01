@@ -1,4 +1,5 @@
 using keepITCore.Auth.Dtos;
+using keepITCore.Auth.Oidc;
 using keepITCore.Data;
 using keepITCore.Infrastructure;
 using keepITCore.Infrastructure.Email;
@@ -34,6 +35,7 @@ public class AuthController : ControllerBase
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly ITokenService _tokenService;
     private readonly AppDbContext _db;
+    private readonly SessionService _session;
     private readonly RefreshCookieOptions _cookieOptions;
     private readonly IConfiguration _config;
     private readonly IEmailSender _emailSender;
@@ -44,7 +46,8 @@ public class AuthController : ControllerBase
     /// <param name="userManager">Identity user store for create/find/password checks.</param>
     /// <param name="tokenService">Mints access tokens and opaque refresh tokens.</param>
     /// <param name="db">Database context, used here for refresh-token persistence.</param>
-    /// <param name="cookieOptions">Refresh-cookie settings (name, secure flag, path).</param>
+    /// <param name="session">Starts sessions and writes the refresh cookie.</param>
+    /// <param name="cookieOptions">Refresh-cookie settings, for the cookie's name.</param>
     /// <param name="config">App configuration, read for <c>App:AllowRegistration</c> and <c>App:PublicBaseUrl</c>.</param>
     /// <param name="emailSender">Delivers the password-reset link (SMTP, or the server log when unconfigured).</param>
     /// <param name="notifier">Tells the user's other devices when their account changed.</param>
@@ -53,6 +56,7 @@ public class AuthController : ControllerBase
         UserManager<ApplicationUser> userManager,
         ITokenService tokenService,
         AppDbContext db,
+        SessionService session,
         IOptions<RefreshCookieOptions> cookieOptions,
         IConfiguration config,
         IEmailSender emailSender,
@@ -62,6 +66,7 @@ public class AuthController : ControllerBase
         _userManager = userManager;
         _tokenService = tokenService;
         _db = db;
+        _session = session;
         _cookieOptions = cookieOptions.Value;
         _config = config;
         _emailSender = emailSender;
@@ -80,6 +85,7 @@ public class AuthController : ControllerBase
     /// taken, or 400 on validation errors.</returns>
     [HttpPost("register")]
     [AllowAnonymous]
+    [RequiresPasswordLogin]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
     public async Task<ActionResult<AuthResponseDto>> Register(RegisterRequestDto dto)
     {
@@ -105,29 +111,9 @@ public class AuthController : ControllerBase
             return ValidationProblem(ModelState);
         }
 
-        if (_config.GetValue<bool?>(WelcomeNote.SettingKey) ?? true)
-            await AddWelcomeNoteAsync(user.Id);
+        await WelcomeNote.AddAsync(_db, _config, _logger, user.Id);
 
         return await IssueTokensAsync(user);
-    }
-
-    /// <summary>
-    /// Gives a new account its <see cref="WelcomeNote"/>. The account exists by now, so a failure
-    /// here is logged and the sign-up still succeeds: a missing welcome must never cost a user their
-    /// account. No realtime push: a brand-new account has no device listening yet.
-    /// </summary>
-    private async Task AddWelcomeNoteAsync(Guid userId)
-    {
-        try
-        {
-            _db.Notes.Add(WelcomeNote.For(userId, DateTime.UtcNow));
-            await _db.SaveChangesAsync();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Could not add the welcome note for a new account.");
-            _db.ChangeTracker.Clear();
-        }
     }
 
     /// <summary>
@@ -195,11 +181,14 @@ public class AuthController : ControllerBase
     /// <returns>204 No Content, always (or 400 on validation errors).</returns>
     [HttpPost("forgot-password")]
     [AllowAnonymous]
+    [RequiresPasswordLogin]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
     public async Task<IActionResult> ForgotPassword(ForgotPasswordRequestDto dto, [FromServices] BackgroundEmail background)
     {
         var user = await _userManager.FindByEmailAsync(dto.Email);
-        if (user is not null)
+        // An account made by single sign-on has no password to reset, and a mailbox must not be a way
+        // to give it one: that would walk around whatever its provider asks for at sign-in.
+        if (user?.PasswordHash is not null)
         {
             var baseUrl = ResetLinkBaseUrl();
             if (baseUrl is null)
@@ -246,6 +235,7 @@ public class AuthController : ControllerBase
     /// enumeration), or 400 with details when the new password fails the complexity rules.</returns>
     [HttpPost("reset-password")]
     [AllowAnonymous]
+    [RequiresPasswordLogin]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
     public async Task<IActionResult> ResetPassword(ResetPasswordRequestDto dto)
     {
@@ -297,6 +287,7 @@ public class AuthController : ControllerBase
     /// locked, or a code is needed or wrong.</returns>
     [HttpPost("login")]
     [AllowAnonymous]
+    [RequiresPasswordLogin]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
     [ProducesResponseType<AuthResponseDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<LoginFailureDto>(StatusCodes.Status401Unauthorized)]
@@ -666,17 +657,7 @@ public class AuthController : ControllerBase
     /// <returns>200 with the access token and user details.</returns>
     private async Task<ActionResult<AuthResponseDto>> IssueTokensAsync(ApplicationUser user)
     {
-        var (raw, hash, refreshExpires) = _tokenService.CreateRefreshToken();
-        _db.RefreshTokens.Add(new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            TokenHash = hash,
-            ExpiresAtUtc = refreshExpires,
-        });
-        await _db.SaveChangesAsync();
-
-        SetRefreshCookie(raw, refreshExpires);
+        await _session.StartAsync(HttpContext, user);
 
         var (accessToken, accessExpires) = _tokenService.CreateAccessToken(user);
         return Ok(BuildResponse(user, accessToken, accessExpires));
@@ -704,37 +685,13 @@ public class AuthController : ControllerBase
             Id = user.Id,
             Email = user.Email!,
             DisplayName = user.DisplayName,
+            HasPassword = user.PasswordHash is not null,
         };
 
-    /// <summary>
-    /// Whether the refresh cookie is marked Secure: always for a request that came over HTTPS
-    /// (directly, or per the TLS proxy's <c>X-Forwarded-Proto</c>), and for plain http too when
-    /// <see cref="RefreshCookieOptions.Secure"/> is set. An instance used over http on a LAN keeps
-    /// working, and the same instance behind a TLS proxy protects its cookie without anyone
-    /// remembering to change the setting; no browser needs a non-Secure cookie over HTTPS.
-    /// </summary>
-    private bool CookieIsSecure => _cookieOptions.Secure || Request.IsHttps;
-
-    /// <summary>Writes the refresh token to the httpOnly cookie (SameSite/Path from options).</summary>
-    /// <param name="rawToken">The opaque refresh token value to store in the cookie.</param>
-    /// <param name="expiresAtUtc">The cookie's expiry, matching the refresh token's lifetime.</param>
+    /// <summary>Writes the refresh token to the httpOnly cookie.</summary>
     private void SetRefreshCookie(string rawToken, DateTime expiresAtUtc) =>
-        Response.Cookies.Append(_cookieOptions.Name, rawToken, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = CookieIsSecure,
-            SameSite = SameSiteMode.Strict,
-            Path = _cookieOptions.Path,
-            Expires = expiresAtUtc,
-        });
+        _session.SetCookie(HttpContext, rawToken, expiresAtUtc);
 
-    /// <summary>Deletes the refresh cookie, using matching options so the browser actually removes it.</summary>
-    private void ClearRefreshCookie() =>
-        Response.Cookies.Delete(_cookieOptions.Name, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = CookieIsSecure,
-            SameSite = SameSiteMode.Strict,
-            Path = _cookieOptions.Path,
-        });
+    /// <summary>Deletes the refresh cookie.</summary>
+    private void ClearRefreshCookie() => _session.ClearCookie(HttpContext);
 }

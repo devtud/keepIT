@@ -111,6 +111,11 @@ docker build -f deploy/Dockerfile -t keepit:local .
 | `POSTGRES_PORT` / `POSTGRES_DB` / `POSTGRES_USER` | `5432` / `keepit` / `keepit` | Postgres port, database and user. |
 | `POSTGRES_PASSWORD` | `keepit` | Postgres password (Compose uses it for the database too). |
 | `App__AllowRegistration` | `true` | Whether new accounts may be created. |
+| `Auth__Oidc__Authority` | *(none)* | Single sign-on: your provider's https address, e.g. `https://auth.example.com`. Needs the two below and `App__PublicBaseUrl`. |
+| `Auth__Oidc__ClientId` / `Auth__Oidc__ClientSecret` | *(none)* | The client you made for keepIT at the provider. Its redirect address is `<App__PublicBaseUrl>/api/auth/oidc/callback`. |
+| `Auth__Oidc__Name` | `SSO` | What the button calls it: "Sign in with …". |
+| `Auth__Oidc__AllowSignUp` | `true` | Whether someone new whom the provider lets in gets an account. |
+| `Auth__PasswordLogin` | `true` | `false` leaves single sign-on as the only way in. |
 | `App__DataRoot` | `./App_Data` | Folder for the database, security keys and media. |
 | `App__ForwardedProxyHops` | `1` | Reverse-proxy hops in front of the app: `2` with another proxy (e.g. Traefik) in front. |
 | `App__Media__MaxImagePixels` | `100000000` | Largest image a note takes, in pixels. Lower it on a server with little memory. |

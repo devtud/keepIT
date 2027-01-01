@@ -148,7 +148,14 @@ export function SettingsPage() {
               </SettingCard>
             )}
 
-            {active === 'security' && (
+            {active === 'security' && !user?.hasPassword && (
+              <SettingCard
+                title="Single sign-on"
+                description="You sign in through your sign-in service, which also holds your password and two-factor settings. keepIT has neither."
+              />
+            )}
+
+            {active === 'security' && user?.hasPassword && (
               <div className="space-y-6">
                 <SettingCard
                   title="Change password"
@@ -212,13 +219,13 @@ function SettingCard({
 }: {
   title: string;
   description?: string;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <section className="rounded-2xl border border-border-subtle bg-surface p-6">
       <h2 className="text-lg font-medium text-text">{title}</h2>
       {description && <p className="mt-1 text-sm text-text-muted">{description}</p>}
-      <div className="mt-5">{children}</div>
+      {children && <div className="mt-5">{children}</div>}
     </section>
   );
 }

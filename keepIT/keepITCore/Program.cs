@@ -1,4 +1,5 @@
 using keepITCore.Auth;
+using keepITCore.Auth.Oidc;
 using keepITCore.Data;
 using keepITCore.Infrastructure;
 using keepITCore.Infrastructure.Email;
@@ -76,6 +77,7 @@ builder.Services.AddKeepItHealthChecks(dataRoot);
 // ---- Authentication (who the caller is): Identity for users/passwords, JWT bearer for requests ----
 builder.Services.AddAppIdentity();
 builder.Services.AddJwtBearerAuthentication(jwtOptions);
+builder.Services.AddOidcSignIn(builder.Configuration);
 
 // ---- Edge protection: trust the proxy's forwarded headers, then throttle abusive callers ----
 builder.Services.AddProxyForwardedHeaders(builder.Configuration);
@@ -95,6 +97,7 @@ builder.Services.AddAppEmail(builder.Configuration);
 
 // ---- App services ----
 builder.Services.AddScoped<ITokenService, TokenService>();
+builder.Services.AddScoped<SessionService>();
 // Central "own OR shared" note authorization + realtime recipient resolution (used by note endpoints).
 builder.Services.AddScoped<keepITCore.Notes.NoteAccessService>();
 builder.Services.AddScoped<keepITCore.Notes.NoteContentWriter>();

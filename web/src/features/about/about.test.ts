@@ -90,6 +90,7 @@ const SERVER_PACKAGES: Record<string, string | NotCredited> = {
   'SourceGear.sqlite3': 'SQLite',
   'SQLitePCLRaw.provider.e_sqlite3': 'SQLitePCLRaw',
   NetVips: 'NetVips',
+  'Microsoft.AspNetCore.Authentication.OpenIdConnect': '.NET',
   'NetVips.Native.linux-x64': 'libvips',
   'NetVips.Native.linux-arm64': 'libvips',
   'NetVips.Native.win-x64': 'libvips',

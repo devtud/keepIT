@@ -5,8 +5,15 @@ app. Earlier versions are on the [releases page](https://github.com/Richy1989/ke
 
 ## Unreleased
 
+### ✨ New Features
+
+- Single sign-on — sign in on the web through an OpenID Connect provider (Authelia, Authentik,
+  Keycloak, …), with or without passwords beside it.
+
 ### 📦 Deployment & Docs
 
+- New settings for single sign-on: `Auth__Oidc__Authority`, `Auth__Oidc__ClientId`,
+  `Auth__Oidc__ClientSecret`, `Auth__Oidc__Name`, `Auth__Oidc__AllowSignUp` and `Auth__PasswordLogin`.
 - Pictures are processed by libvips instead of ImageSharp, and building the image no longer needs a
   license key.
 

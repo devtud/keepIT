@@ -1,3 +1,4 @@
+using keepITCore.Auth.Oidc;
 using keepITCore.Infrastructure;
 using keepITCore.Meta.Dtos;
 using Microsoft.AspNetCore.Authorization;
@@ -11,11 +12,21 @@ namespace keepITCore.Meta;
 /// </summary>
 [ApiController]
 [Route("api/meta")]
-public class MetaController : ControllerBase
+public class MetaController(IConfiguration configuration, OidcOptions oidc) : ControllerBase
 {
-    /// <summary>Returns the server's version (see <see cref="MetaDto.Version"/> for the format).</summary>
+    /// <summary>Returns the server's version and the ways to sign in to it.</summary>
     /// <returns>200 with the instance metadata.</returns>
     [HttpGet]
     [AllowAnonymous]
-    public ActionResult<MetaDto> Get() => Ok(new MetaDto { Version = AppVersion.Current });
+    public ActionResult<MetaDto> Get()
+    {
+        var passwordLogin = OidcOptions.PasswordLoginAllowed(configuration);
+        return Ok(new MetaDto
+        {
+            Version = AppVersion.Current,
+            PasswordLogin = passwordLogin,
+            Registration = passwordLogin && (configuration.GetValue<bool?>("App:AllowRegistration") ?? true),
+            SsoName = oidc.Enabled ? oidc.Name : null,
+        });
+    }
 }
