@@ -1,5 +1,9 @@
 package org.hyperstarit.keepitapp.ui.auth
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -49,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.hyperstarit.keepitapp.data.LoginRefusedException
+import org.hyperstarit.keepitapp.data.MetaDto
 import org.hyperstarit.keepitapp.data.ServerAddress
 import org.hyperstarit.keepitapp.data.SessionRepository
 import org.hyperstarit.keepitapp.data.offline.syncProblemOf
@@ -62,6 +69,10 @@ import org.hyperstarit.keepitapp.ui.theme.accentButtonColors
  * the keepIT wordmark. Adds a server-URL field (self-hosted deployments differ per user; the
  * emulator talks to the host machine via http://10.0.2.2:5025) persisted for next launch, and the
  * way into standalone mode for someone with no server at all.
+ *
+ * The server comes first, since it decides what else there is to show: an email and password, a
+ * button for its single sign-on, or both. That button leaves for the browser, and the answer comes
+ * back through [SessionRepository.finishSso]; [SessionRepository.sso] is how it went.
  *
  * The same form connects a server to a standalone device later. [onCancelConnect] is non-null
  * then: the screen says where the notes are going and offers a way back instead of standalone.
@@ -83,6 +94,7 @@ fun LoginScreen(
     val connecting = onCancelConnect != null
     var confirmDiscard by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     var serverUrl by rememberSaveable { mutableStateOf(session.serverUrl ?: "") }
     var email by rememberSaveable { mutableStateOf("") }
@@ -100,6 +112,18 @@ fun LoginScreen(
     var recoveryCode by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // How the server lets people in; null until it has been asked, and again once the address changes.
+    var options by remember { mutableStateOf<MetaDto?>(null) }
+    val sso by session.sso.collectAsState()
+    val working = busy || sso.busy
+    val problem = error ?: sso.error
+
+    // The address of last time is asked straight away. If it doesn't answer, Continue says why.
+    LaunchedEffect(Unit) {
+        val address = serverUrl
+        // Unless the address has been changed by the time the answer is here.
+        if (address.isNotBlank()) session.signInOptions(address).onSuccess { if (serverUrl == address) options = it }
+    }
 
     fun leaveCodeStep() {
         codeStep = false
@@ -110,23 +134,46 @@ fun LoginScreen(
     // A server found only without encryption, while the question whether to use it is up.
     var askUnencrypted by remember { mutableStateOf<String?>(null) }
 
-    fun submit() {
-        if (busy || serverUrl.isBlank() || email.isBlank() || (!forgotMode && password.isBlank())) return
-        if (codeStep && code.isBlank()) return
+    /** Finds the server and asks how it lets people in. */
+    fun connect() {
+        if (working || serverUrl.isBlank()) return
         busy = true
         error = null
+        session.clearSsoError()
         scope.launch {
             when (val server = session.findServer(serverUrl)) {
                 // Shown as found, so it is looked for once and the user sees what they connect to.
-                is ServerAddress.Found -> serverUrl = server.url
+                is ServerAddress.Found -> {
+                    serverUrl = server.url
+                    session.signInOptions(server.url)
+                        .onSuccess { if (serverUrl == server.url) options = it }
+                        .onFailure { error = syncProblemOf(it, server.url).message + "." }
+                }
                 is ServerAddress.OnlyUnencrypted -> askUnencrypted = server.url
                 is ServerAddress.NotFound -> error = syncProblemOf(server.cause, serverUrl.trim()).message + "."
                 ServerAddress.Invalid -> error = "That isn't a server address."
             }
-            if (error != null || askUnencrypted != null) {
-                busy = false
-                return@launch
-            }
+            busy = false
+        }
+    }
+
+    fun startSso() {
+        if (working) return
+        error = null
+        try {
+            context.startActivity(browserIntent(session.startSso(serverUrl)))
+        } catch (_: ActivityNotFoundException) {
+            error = "Signing in needs a web browser, and this phone has none."
+        }
+    }
+
+    fun submit() {
+        if (working || options == null || email.isBlank() || (!forgotMode && password.isBlank())) return
+        if (codeStep && code.isBlank()) return
+        busy = true
+        error = null
+        session.clearSsoError()
+        scope.launch {
             if (forgotMode) {
                 session.requestPasswordReset(serverUrl, email.trim())
                     .onSuccess { resetRequested = true }
@@ -234,14 +281,34 @@ fun LoginScreen(
 
                 OutlinedTextField(
                     value = serverUrl,
-                    onValueChange = { serverUrl = it },
+                    onValueChange = { serverUrl = it; options = null; error = null },
                     label = { Text("Server URL") },
                     placeholder = { Text("notes.example.com") },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { connect() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                val server = options
+                val passwordForm = server?.passwordLogin == true
+                if (server == null) {
+                    problem?.let { Problem(it) }
+                    AccentButton("Continue", busy = working, enabled = serverUrl.isNotBlank(), onClick = ::connect)
+                }
+                server?.ssoName?.takeIf { !registerMode && !forgotMode }?.let { name ->
+                    if (!passwordForm) problem?.let { Problem(it) }
+                    AccentButton("Sign in with $name", busy = working, onClick = ::startSso)
+                    if (passwordForm) {
+                        Text(
+                            text = "or with your email",
+                            color = KeepItColors.TextMuted,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                if (passwordForm) OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
                     label = { Text("Email") },
@@ -249,7 +316,7 @@ fun LoginScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (registerMode) {
+                if (passwordForm && registerMode) {
                     OutlinedTextField(
                         value = displayName,
                         onValueChange = { displayName = it },
@@ -258,7 +325,7 @@ fun LoginScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                if (!forgotMode) {
+                if (passwordForm && !forgotMode) {
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
@@ -270,34 +337,20 @@ fun LoginScreen(
                     )
                 }
 
-                error?.let {
-                    Text(text = it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                if (passwordForm) {
+                    problem?.let { Problem(it) }
+                    AccentButton(
+                        text = when {
+                            forgotMode -> "Send reset link"
+                            registerMode -> "Create account"
+                            else -> "Sign in"
+                        },
+                        busy = working,
+                        enabled = email.isNotBlank() && (forgotMode || password.isNotBlank()),
+                        onClick = ::submit,
+                    )
                 }
-
-                Button(
-                    onClick = ::submit,
-                    enabled = !busy && serverUrl.isNotBlank() && email.isNotBlank() &&
-                        (forgotMode || password.isNotBlank()),
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = accentButtonColors(),
-                ) {
-                    if (busy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.padding(2.dp),
-                            strokeWidth = 2.dp,
-                            color = LocalContentColor.current,
-                        )
-                    } else {
-                        Text(
-                            when {
-                                forgotMode -> "Send reset link"
-                                registerMode -> "Create account"
-                                else -> "Sign in"
-                            },
-                        )
-                    }
-                }
-                if (registerMode) {
+                if (passwordForm && registerMode) {
                     // As on the web: creating an account accepts the terms (what may be shared).
                     Text(
                         text = buildAnnotatedString {
@@ -317,24 +370,26 @@ fun LoginScreen(
                     )
                 }
 
-                if (forgotMode) {
+                if (passwordForm && forgotMode) {
                     TextButton(onClick = { forgotMode = false; error = null }) {
                         Text(text = "Back to sign in", color = KeepItColors.TextMuted)
                     }
                 } else {
-                    TextButton(onClick = { registerMode = !registerMode; error = null }) {
+                    if (passwordForm && (server?.registration == true || registerMode)) TextButton(
+                        onClick = { registerMode = !registerMode; error = null },
+                    ) {
                         Text(
                             text = if (registerMode) "Have an account? Sign in" else "New here? Create an account",
                             color = KeepItColors.TextMuted,
                         )
                     }
-                    if (!registerMode) {
+                    if (passwordForm && !registerMode) {
                         TextButton(onClick = { forgotMode = true; error = null }) {
                             Text(text = "Forgot password?", color = KeepItColors.TextMuted)
                         }
                     }
                     if (onCancelConnect != null) {
-                        TextButton(onClick = onCancelConnect, enabled = !busy) {
+                        TextButton(onClick = onCancelConnect, enabled = !working) {
                             Text(text = "Cancel — keep using this device only", color = KeepItColors.TextMuted)
                         }
                     } else {
@@ -343,7 +398,7 @@ fun LoginScreen(
                             onClick = {
                                 if (unsyncedChanges > 0) confirmDiscard = true else session.startStandalone()
                             },
-                            enabled = !busy,
+                            enabled = !working,
                         ) {
                             Text(text = "Use without a server", color = KeepItColors.TextMuted)
                         }
@@ -371,7 +426,7 @@ fun LoginScreen(
                     onClick = {
                         askUnencrypted = null
                         serverUrl = url
-                        submit()
+                        connect()
                     },
                 ) {
                     Text("Connect anyway", color = MaterialTheme.colorScheme.error)
@@ -415,6 +470,43 @@ fun LoginScreen(
                 }
             },
         )
+    }
+}
+
+/**
+ * The browser at [url], for a single sign-on: as a Custom Tab where the browser has them, which is what
+ * the session extra asks for (no library needed), else an ordinary tab. Never a WebView, which could
+ * read the password. In a task of its own, so that opening keepIT from the launcher, on the way back
+ * from an authenticator app, doesn't close the page half-way.
+ */
+private fun browserIntent(url: String): Intent =
+    Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        .putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
+
+@Composable
+private fun Problem(text: String) {
+    Text(text = text, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+}
+
+/** A full-width button that turns into a spinner, and takes no more taps, while [busy]. */
+@Composable
+private fun AccentButton(text: String, busy: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = enabled && !busy,
+        modifier = Modifier.fillMaxWidth(),
+        colors = accentButtonColors(),
+    ) {
+        if (busy) {
+            CircularProgressIndicator(
+                modifier = Modifier.padding(2.dp),
+                strokeWidth = 2.dp,
+                color = LocalContentColor.current,
+            )
+        } else {
+            Text(text)
+        }
     }
 }
 

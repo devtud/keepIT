@@ -1,6 +1,8 @@
 package org.hyperstarit.keepitapp.smoke
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -37,6 +39,17 @@ class ReleaseBuildSmokeTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             assertEquals(Lifecycle.State.RESUMED, scenario.state)
         }
+    }
+
+    /** Single sign-on ends with the browser opening this link; without an answer to it nobody gets in. */
+    @Test
+    fun the_link_a_single_sign_on_ends_with_opens_the_app() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val link = Intent(Intent.ACTION_VIEW, Uri.parse("keepit://sso?code=x"))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .setPackage(context.packageName)
+
+        assertEquals(MainActivity::class.java.name, link.resolveActivity(context.packageManager)?.className)
     }
 
     /**

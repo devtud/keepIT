@@ -23,6 +23,7 @@ import org.hyperstarit.keepitapp.data.RealtimeClient
 import org.hyperstarit.keepitapp.data.SessionRepository
 import org.hyperstarit.keepitapp.data.ServerFeatures
 import org.hyperstarit.keepitapp.data.SessionState
+import org.hyperstarit.keepitapp.data.SsoLink
 import org.hyperstarit.keepitapp.data.offline.ConnectivityMonitor
 import org.hyperstarit.keepitapp.data.offline.LocalStore
 import org.hyperstarit.keepitapp.data.offline.MediaStaging
@@ -214,14 +215,26 @@ class AppContainer(context: Context) {
      * which is how a bootstrap that ran with no connectivity still comes good.
      */
     fun bootstrap() {
+        appScope.launch { bringUp() }
+    }
+
+    private suspend fun bringUp() = bootstrapLock.withLock {
+        notesRepo.loadFromDisk()
+        when (session.state.value) {
+            is SessionState.SignedIn, SessionState.Standalone -> Unit
+            else -> session.restore()
+        }
+    }
+
+    /**
+     * Ends a single sign-on with what the browser brought back. After [bringUp], and not beside it:
+     * Android may have stopped the app meanwhile, and then the restore of a session that isn't there
+     * yet would sign the new one out again.
+     */
+    fun finishSso(link: SsoLink) {
         appScope.launch {
-            bootstrapLock.withLock {
-                notesRepo.loadFromDisk()
-                when (session.state.value) {
-                    is SessionState.SignedIn, SessionState.Standalone -> Unit
-                    else -> session.restore()
-                }
-            }
+            bringUp()
+            session.finishSso(link)
         }
     }
 

@@ -15,6 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toArgb
+import org.hyperstarit.keepitapp.data.SsoLink
 import org.hyperstarit.keepitapp.ui.AppRoot
 import org.hyperstarit.keepitapp.ui.Destination
 import org.hyperstarit.keepitapp.ui.theme.KeepITAppTheme
@@ -36,6 +37,7 @@ class MainActivity : ComponentActivity() {
         // Before the first frame, so the bars are right from the start rather than one frame later.
         applySystemChrome(currentPalette())
         pendingDestination.value = destinationFrom(intent)
+        ssoLinkFrom(intent)?.let(appContainer::finishSso)
         setContent {
             val pref by appearance.theme.collectAsState()
             val noteTextSize by appearance.noteTextSize.collectAsState()
@@ -87,6 +89,13 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         destinationFrom(intent)?.let { pendingDestination.value = it }
+        ssoLinkFrom(intent)?.let(appContainer::finishSso)
+    }
+
+    /** The browser handing back a single sign-on (`keepit://sso?code=…` or `?error=…`); null for any other intent. */
+    private fun ssoLinkFrom(intent: Intent?): SsoLink? {
+        val link = intent?.data?.takeIf { it.scheme == "keepit" && it.host == "sso" } ?: return null
+        return SsoLink(code = link.getQueryParameter("code"), error = link.getQueryParameter("error"))
     }
 
     private fun destinationFrom(intent: Intent?): Destination? = when {

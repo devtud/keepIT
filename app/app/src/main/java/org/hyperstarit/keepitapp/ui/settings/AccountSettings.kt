@@ -106,7 +106,8 @@ fun AccountSettingsScreen(
             SettingsRow(icon = Icons.Outlined.Email, title = "Email", summary = user.email)
         }
 
-        SettingsGroup(label = "Security") {
+        // Single sign-on: the password and the second factor are the provider's, not keepIT's.
+        if (user.hasPassword) SettingsGroup(label = "Security") {
             SettingsRow(
                 icon = Icons.Outlined.Lock,
                 title = "Change password",
@@ -148,7 +149,8 @@ fun AccountSettingsScreen(
             )
         }
 
-        SettingsGroup {
+        // The server asks for the password again to delete an account, so one without can't yet.
+        if (user.hasPassword) SettingsGroup {
             val error = MaterialTheme.colorScheme.error
             SettingsRow(
                 icon = Icons.Outlined.DeleteForever,

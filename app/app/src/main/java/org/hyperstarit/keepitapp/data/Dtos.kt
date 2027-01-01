@@ -67,6 +67,8 @@ data class UserDto(
     val id: String,
     val email: String,
     val displayName: String? = null,
+    /** False for an account made by single sign-on. A server from before that existed doesn't say: all had one. */
+    val hasPassword: Boolean = true,
 )
 
 @Serializable
@@ -82,6 +84,10 @@ data class AuthResponseDto(
  */
 @Serializable
 data class LoginRequestDto(val email: String, val password: String, val twoFactorCode: String? = null)
+
+/** Ends a single sign-on: the code the browser brought back, and the secret that proves it is ours ([Sso]). */
+@Serializable
+data class SsoExchangeRequestDto(val code: String, val verifier: String)
 
 /**
  * Why a sign-in was refused (401). [twoFactorRequired] is only ever set once the password was
@@ -150,9 +156,18 @@ data class ChangePasswordRequestDto(
 @Serializable
 data class DeleteAccountRequestDto(val password: String)
 
-/** Public facts about the server instance (`GET api/meta`, anonymous). */
+/**
+ * Public facts about the server instance (`GET api/meta`, anonymous): its version, and how it lets
+ * people in. The defaults are what a server from before single sign-on means by not saying.
+ */
 @Serializable
-data class MetaDto(val version: String = "")
+data class MetaDto(
+    val version: String = "",
+    val passwordLogin: Boolean = true,
+    val registration: Boolean = true,
+    /** The single sign-on provider's name, for the button; null without one. */
+    val ssoName: String? = null,
+)
 
 @Serializable
 data class ChecklistItemDto(

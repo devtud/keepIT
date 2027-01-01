@@ -197,15 +197,16 @@ class ApiClient(context: Context) {
     }
 
     /**
-     * Asks whether a keepIT answers at [base], without configuring it or sending it anything. Throws
-     * when none does, a web page in its place included.
+     * Asks whether a keepIT answers at [base], without configuring it or sending it anything, and
+     * returns what it says about itself. Throws when none does, a web page in its place included.
      */
-    suspend fun probe(base: String) = withContext(Dispatchers.IO) {
+    suspend fun probe(base: String): MetaDto = withContext(Dispatchers.IO) {
         val quick = OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS).build()
         quick.newCall(Request.Builder().url(base + "api/meta").build()).execute().use { response ->
             if (!response.isSuccessful) throw IOException("The server answered HTTP ${response.code}.")
             val meta = json.decodeFromString<MetaDto>(response.body.string())
             if (meta.version.isBlank()) throw IOException("There is no keepIT server at this address.")
+            meta
         }
     }
 
@@ -280,6 +281,24 @@ class ApiClient(context: Context) {
         }
     }
 
+    // ---- single sign-on under way in the browser ----
+
+    /**
+     * Remembers a sign-in handed to the browser. On disk, because Android may stop the app while the
+     * browser is in front; in this file, because backups leave it out.
+     */
+    fun savePendingSso(pending: PendingSso) {
+        prefs.edit().putString("sso_server", pending.serverUrl).putString("sso_verifier", pending.verifier).commit()
+    }
+
+    /** The sign-in under way, forgotten by being read: a link finishes it once. Null when there is none. */
+    fun takePendingSso(): PendingSso? {
+        val server = prefs.getString("sso_server", null)
+        val verifier = prefs.getString("sso_verifier", null)
+        prefs.edit().remove("sso_server").remove("sso_verifier").commit()
+        return if (server != null && verifier != null) PendingSso(server, verifier) else null
+    }
+
     // ---- last-user snapshot (offline session restore) ----
 
     /** Remembers who is signed in, so an offline app start can restore the session locally. */
@@ -306,7 +325,8 @@ class ApiClient(context: Context) {
     /** Routes that establish the session — never carry a bearer token or trigger a refresh. */
     private fun isAuthFree(url: HttpUrl): Boolean {
         val p = url.encodedPath
-        return p.endsWith("/api/auth/login") || p.endsWith("/api/auth/register") || p.endsWith("/api/auth/refresh")
+        return p.endsWith("/api/auth/login") || p.endsWith("/api/auth/register") ||
+            p.endsWith("/api/auth/refresh") || p.endsWith("/api/auth/sso-exchange")
     }
 
     /** Attaches the bearer token, refreshing proactively when it's about to expire. */

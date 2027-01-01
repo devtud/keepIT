@@ -100,7 +100,48 @@ class SessionRepository(private val client: ApiClient, private val mode: AppMode
         }
 
     /** Works out which address the user means (see [findServer]); sends it nothing of theirs. */
-    suspend fun findServer(input: String): ServerAddress = findServer(input, client::probe)
+    suspend fun findServer(input: String): ServerAddress = findServer(input) { client.probe(it) }
+
+    /** How the server at [serverUrl] lets people in: with a password, through single sign-on, or both. */
+    suspend fun signInOptions(serverUrl: String): Result<MetaDto> =
+        resultUnlessCancelled { client.probe(ApiClient.normalizeServerUrl(serverUrl)) }
+
+    private val _sso = MutableStateFlow(SsoProgress())
+
+    /** How the last single sign-on is doing since the browser handed back to the app. */
+    val sso: StateFlow<SsoProgress> = _sso
+
+    /** Starts a single sign-on and returns the page to open in the browser; [finishSso] ends it. */
+    fun startSso(serverUrl: String): String {
+        val pending = PendingSso(ApiClient.normalizeServerUrl(serverUrl), Sso.newVerifier())
+        client.savePendingSso(pending)
+        _sso.value = SsoProgress()
+        return Sso.startUrl(pending.serverUrl, pending.verifier)
+    }
+
+    /**
+     * Ends the sign-in the browser came back from. A link nobody here asked for is ignored: another
+     * app's, or the same one again after the activity was recreated with its old intent.
+     */
+    suspend fun finishSso(link: SsoLink) {
+        val pending = client.takePendingSso() ?: return
+        if (_state.value is SessionState.SignedIn) return
+        val code = link.code
+        if (code == null) {
+            _sso.value = SsoProgress(error = Sso.errorMessage(link.error))
+            return
+        }
+        _sso.value = SsoProgress(busy = true)
+        val result = authenticate(pending.serverUrl) {
+            client.api.ssoExchange(SsoExchangeRequestDto(code, pending.verifier))
+        }
+        _sso.value = SsoProgress(error = result.exceptionOrNull()?.let { apiErrorMessage(it, Sso.errorMessage(null)) })
+    }
+
+    /** Takes a failed sign-in's message away, once the user has moved on. */
+    fun clearSsoError() {
+        if (!_sso.value.busy) _sso.value = SsoProgress()
+    }
 
     suspend fun register(serverUrl: String, email: String, password: String, displayName: String?): Result<Unit> =
         authenticate(serverUrl) {
@@ -222,7 +263,7 @@ class SessionRepository(private val client: ApiClient, private val mode: AppMode
     }
 
     /**
-     * The shared tail of [login] and [register]: hand the credentials over, then make the answer
+     * The shared tail of [login], [register] and [finishSso]: hand the credentials over, then make the answer
      * this device's session.
      *
      * The sign-in screen launches this from the composition, so an activity recreation can cancel

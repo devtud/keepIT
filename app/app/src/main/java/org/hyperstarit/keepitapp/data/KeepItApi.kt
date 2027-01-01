@@ -29,6 +29,10 @@ interface KeepItApi {
     @POST("api/auth/login")
     suspend fun login(@Body body: LoginRequestDto): AuthResponseDto
 
+    /** Trades the code from `keepit://sso` for a session; 400 when it is used, expired or not ours. */
+    @POST("api/auth/sso-exchange")
+    suspend fun ssoExchange(@Body body: SsoExchangeRequestDto): AuthResponseDto
+
     @POST("api/auth/register")
     suspend fun register(@Body body: RegisterRequestDto): AuthResponseDto
 
