@@ -32,7 +32,9 @@ android {
     }
 
     defaultConfig {
-        applicationId = "org.hyperstarit.keepitapp"
+        // This fork's own, so that it installs beside the original app. The code keeps the original
+        // package (namespace above): nobody sees it, and renaming it would fight every upstream merge.
+        applicationId = "io.github.devtud.keepit"
         minSdk = 34
         targetSdk = 36
         // Static version is the source of truth — F-Droid reads these literals from the tagged

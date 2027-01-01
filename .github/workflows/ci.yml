@@ -239,13 +239,44 @@ jobs:
         run: |
           chmod +x ./gradlew   # git tracks the exec bit, but keep this as a Windows-edit safety net
           ./gradlew :app:compileDebugKotlin :app:testMinifiedUnitTest --no-daemon
+      - name: Decode the signing key
+        # A secret, so absent in a fork's pull request: the APK is then left unsigned, and not offered.
+        if: ${{ !cancelled() }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] || { echo "::notice::No KEYSTORE_BASE64 secret, so no test APK to install."; exit 0; }
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/keepit.jks"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/keepit.jks" >> "$GITHUB_ENV"
+          # Which build it is, in Settings -> About. The versionCode stays, so each installs over the last.
+          NAME=$(sed -nE 's/^ *versionName = "([^"]+)"$/\1/p' app/build.gradle.kts)
+          echo "VERSION_NAME=$NAME-dev.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
       - name: Build release + verify R8 keep rules
         # Until this existed, `release` was only ever built by a `v*` tag — so the minified config
         # reached users without a single PR having compiled it. Twice that shipped a widget that
         # never rendered. assembleRelease is finalizedBy verifyReleaseKeepRules, which reads R8's
         # own usage report and fails if anything we build reflectively lost its constructor.
-        # No signing secrets needed: release is left unsigned when no keystore is configured.
-        run: ./gradlew :app:assembleRelease --no-daemon
+        # Also when a unit test failed: the APK is there to try on a phone, red tests or not.
+        if: ${{ !cancelled() }}
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: keepit
+          KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          ./gradlew :app:assembleRelease --no-daemon
+          [ -z "$KEYSTORE_PATH" ] || cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/keepit-$VERSION_NAME.apk"
+      - name: Offer the APK for testing
+        id: apk
+        if: ${{ !cancelled() && env.KEYSTORE_PATH != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/keepit-*.apk
+          archive: false   # the .apk itself, not a zip: a phone can install it straight away
+          retention-days: 30
+          if-no-files-found: error
+      - name: Link to it
+        if: ${{ steps.apk.outputs.artifact-url != '' }}
+        run: echo "### [Download keepit-$VERSION_NAME.apk](${{ steps.apk.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload test + R8 reports
         if: failure()
         uses: actions/upload-artifact@v7
