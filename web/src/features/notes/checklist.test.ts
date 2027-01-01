@@ -168,6 +168,27 @@ describe('checklist indentation', () => {
  * The parent/child checked rule: a parent carries its whole group, while a child only changes
  * itself and lets its parent be derived from all of its children.
  */
+describe('nesting next to ticked rows', () => {
+  const row = (text: string, isChecked = false, indent = 0) => ({ id: text, text, isChecked, indent, order: 0 });
+  const spec = (items: ReturnType<typeof row>[]) =>
+    items.map((i) => `${i.indent ? '-' : ''}${i.text}${i.isChecked ? '*' : ''}`).join(' ');
+
+  it('goes under the row that shows above, not the ticked one stored in between', () => {
+    const list = [row('P'), row('X', true), row('c'), row('d')];
+    expect(spec(setItemIndent(list, 2, 1) as ReturnType<typeof row>[])).toBe('P -c X* d');
+  });
+
+  it('takes its sub-items along, behind those the parent has', () => {
+    const list = [row('P'), row('a', false, 1), row('X', true), row('c'), row('e', false, 1)];
+    expect(spec(setItemIndent(list, 3, 1) as ReturnType<typeof row>[])).toBe('P -a -c -e X*');
+  });
+
+  it('does nothing when only ticked rows are above', () => {
+    const list = [row('X', true), row('c')];
+    expect(setItemIndent(list, 1, 1)).toBe(list);
+  });
+});
+
 describe('setItemChecked', () => {
   it('checks a parent together with all of its children', () => {
     const list = rows(['A', 0], ['B', 1], ['C', 1], ['D', 0]);

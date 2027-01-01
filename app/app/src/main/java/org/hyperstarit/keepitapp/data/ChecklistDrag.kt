@@ -99,6 +99,15 @@ fun List<ChecklistItemDto>.dropAt(index: Int, slot: Int, push: Int, canNest: Boo
         push > 0 && canNest && hasRowAbove -> 1
         else -> 0
     }
+    // A ticked row taken out of a group that isn't done goes below all of it: in the middle, what
+    // follows would become its, the unticked rows that aren't on show here among them.
+    val after = among.getOrNull(slot)
+    if (indent == 0 && this[index].isChecked && hasRowAbove && after != null && this[after].indentLevel() == 1) {
+        val head = headOf(after)
+        if (headOf(among[slot - 1]) == head && !this[head].isChecked) {
+            return ChecklistDrop(slot + among.drop(slot).takeWhile { headOf(it) == head }.size, indent)
+        }
+    }
     return ChecklistDrop(slot, indent)
 }
 
@@ -122,7 +131,8 @@ fun List<ChecklistItemDto>.withRowDropped(index: Int, drop: ChecklistDrop): List
         // Clear of the whole group above, so that none of its sub-items changes parent.
         before != null -> insertionIndexAfter(headOf(before))
         after != null -> headOf(after)
-        else -> index
+        // Alone on show: out of its group, it goes below the rows of it that aren't.
+        else -> insertionIndexAfter(headOf(index))
     }
 
     val moving = index until insertionIndexAfter(index)

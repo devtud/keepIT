@@ -212,24 +212,6 @@ fun List<ChecklistItemDto>.childIndicesOf(parentIndex: Int): List<Int> {
     return children
 }
 
-/** Whether the row may become a sub-item: not first, currently top-level, with a top-level above. */
-fun List<ChecklistItemDto>.canIndentAt(index: Int): Boolean =
-    index in 1 until size && this[index].indentLevel() == 0 && parentIndexOf(index) != -1
-
-/** Whether the row is a sub-item that can return to the top level. */
-fun List<ChecklistItemDto>.canOutdentAt(index: Int): Boolean =
-    index in indices && this[index].indentLevel() == 1
-
-/** The list with one row's level changed when that move is allowed, or itself unchanged. */
-fun List<ChecklistItemDto>.withIndentAt(index: Int, level: Int): List<ChecklistItemDto> {
-    if (level !in 0..1 || index !in indices) return this
-
-    val allowed = if (level == 1) canIndentAt(index) else canOutdentAt(index)
-    if (!allowed || this[index].indentLevel() == level) return this
-
-    return mapIndexed { at, item -> if (at == index) item.copy(indent = level) else item }
-}
-
 /**
  * The list with one box toggled, applying the parent/child rule: a top-level row with children
  * carries the whole group, while a child only changes itself and then recomputes its parent.
@@ -250,6 +232,16 @@ fun List<ChecklistItemDto>.withCheckedAt(index: Int, checked: Boolean): List<Che
     }
 
     return next
+}
+
+/**
+ * The list with every parent unticked that has an unticked sub-item, as [withCheckedAt] leaves them. A
+ * list can come otherwise, from two people's changes merged or from another client. The ticked parent
+ * then shows at the bottom while its sub-item stays above, indented under a row it doesn't belong to:
+ * it looked like that row's, and was left behind when the row was dragged.
+ */
+fun List<ChecklistItemDto>.withParentsInStep(): List<ChecklistItemDto> = mapIndexed { index, item ->
+    if (item.isChecked && childIndicesOf(index).any { !this[it].isChecked }) item.copy(isChecked = false) else item
 }
 
 /** The list put back into the single-level model: first/orphan rows top-level, deeper values 1. */

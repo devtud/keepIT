@@ -111,6 +111,7 @@ import org.hyperstarit.keepitapp.data.ChecklistDisplayRow
 import org.hyperstarit.keepitapp.data.ChecklistDrop
 import org.hyperstarit.keepitapp.data.ChecklistItemDto
 import org.hyperstarit.keepitapp.data.NoteLimits
+import org.hyperstarit.keepitapp.data.PlacedRow
 import org.hyperstarit.keepitapp.data.childIndicesOf
 import org.hyperstarit.keepitapp.data.dragSlot
 import org.hyperstarit.keepitapp.data.draggedAmong
@@ -126,7 +127,6 @@ import org.hyperstarit.keepitapp.data.sections
 import org.hyperstarit.keepitapp.data.splitPastedRow
 import org.hyperstarit.keepitapp.data.suggestFromChecked
 import org.hyperstarit.keepitapp.data.withCheckedAt
-import org.hyperstarit.keepitapp.data.withIndentAt
 import org.hyperstarit.keepitapp.data.withRowDropped
 import org.hyperstarit.keepitapp.dev.Perf
 import org.hyperstarit.keepitapp.ui.markdown.BODY_LINE_HEIGHT
@@ -350,10 +350,25 @@ internal class ChecklistState(
         if (index < 0) return false
         // Outdenting is always safe; indenting waits for a server that keeps it (see canNest).
         if (level > 0 && !canNest) return false
-        val next = asDtos().withIndentAt(index, level)
-        val changed = next[index].indent != items[index].indent
-        items[index].indent = next[index].indent
-        return changed
+        // As a swipe does it, so that it goes under the row that shows above it.
+        val dtos = asDtos()
+        val slot = dtos.draggedAmong(index).count { it < index }
+        val drop = dtos.dropAt(index, slot, push = if (level > 0) 1 else -1, canNest)
+        if (drop.indent == item.indent) return false
+        place(dtos.withRowDropped(index, drop))
+        typing = null
+        return true
+    }
+
+    /** Puts the rows in the order, and at the levels, of a drop. */
+    private fun place(placed: List<PlacedRow>) {
+        val rows = items.toList()
+        placed.forEach { rows[it.from].indent = it.indent }
+        val next = placed.map { rows[it.from] }
+        if (next != rows) {
+            items.clear()
+            items.addAll(next)
+        }
     }
 
     /**
@@ -366,6 +381,8 @@ internal class ChecklistState(
         typed.id = offered.id
         typed.value = TextFieldValue(offered.text, TextRange(offered.text.length))
         typed.addedHere = false
+        // Its sub-items stay, and not as those of whichever row is above them then.
+        asDtos().childIndicesOf(items.indexOf(offered)).forEach { items[it].indent = 0 }
         items.remove(offered)
         typing = null
     }
@@ -500,7 +517,7 @@ internal class ChecklistState(
         val origin = among.count { it < index }
         // A group gives way as one to a row that has sub-items of its own.
         val units = dtos.givingWay(index, among)
-        val slot = dragSlot(
+        val finger = dragSlot(
             origin = origin,
             top = blockTop + dragged.down,
             bottom = blockBottom + dragged.down,
@@ -514,6 +531,8 @@ internal class ChecklistState(
             dragged.across <= -nestThresholdPx -> -1
             else -> 0
         }
+        val drop = dtos.dropAt(index, finger, push, canNest)
+        val slot = drop.slot
         val height = blockBottom - blockTop
         val shifts = HashMap<Long, Float>()
         for (at in origin until slot) shifts[items[among[at]].localId] = -height
@@ -521,7 +540,7 @@ internal class ChecklistState(
 
         return Landing(
             index = index,
-            drop = dtos.dropAt(index, slot, push, canNest),
+            drop = drop,
             block = block.map { items[it].localId }.toSet(),
             shifts = shifts,
             from = blockTop,
@@ -544,14 +563,7 @@ internal class ChecklistState(
 
         val head = items[landing.index]
         val indentBefore = head.indent
-        val rows = items.toList()
-        val placed = asDtos().withRowDropped(landing.index, landing.drop)
-        placed.forEach { rows[it.from].indent = it.indent }
-        val next = placed.map { rows[it.from] }
-        if (next != rows) {
-            items.clear()
-            items.addAll(next)
-        }
+        place(asDtos().withRowDropped(landing.index, landing.drop))
         settle(
             dragged,
             landing.block,

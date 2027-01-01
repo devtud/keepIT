@@ -80,12 +80,23 @@ export function canOutdent(items: ChecklistItemDto[], index: number): boolean {
  * The checklist with the row at `index` set to `indent`, or `items` unchanged when the move is not
  * allowed (see [canIndent] / [canOutdent]) or the depth is not one of the two the model holds.
  * Returns a new array, so callers can treat the checklist as immutable.
+ *
+ * An unticked row goes under the row that shows above it. Stored in between there may be ticked rows,
+ * which show at the bottom, and as a sub-item of one of those it would only look like the other's.
  */
 export function setItemIndent(items: ChecklistItemDto[], index: number, indent: number): ChecklistItemDto[] {
   if (indent !== 0 && indent !== 1) return items;
   const allowed = indent === 1 ? canIndent(items, index) : canOutdent(items, index);
   if (!allowed || indentOf(items[index]) === indent) return items;
-  return items.map((item, at) => (at === index ? { ...item, indent } : item));
+  const next = items.map((item, at) => (at === index ? { ...item, indent } : item));
+  if (indent === 0 || items[index].isChecked || !items[parentIndexOf(items, index)].isChecked) return next;
+
+  let shownParent = index - 1;
+  while (shownParent >= 0 && (isSubItem(items[shownParent]) || items[shownParent].isChecked)) shownParent--;
+  if (shownParent < 0) return items;
+  const group = next.splice(index, insertionIndexAfter(items, index) - index);
+  next.splice(insertionIndexAfter(items, shownParent), 0, ...group);
+  return next;
 }
 
 /**

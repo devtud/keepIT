@@ -17,6 +17,7 @@ import org.hyperstarit.keepitapp.data.CreateNoteDto
 import org.hyperstarit.keepitapp.data.NoteTypes
 import org.hyperstarit.keepitapp.data.NotesRepository
 import org.hyperstarit.keepitapp.data.newChecklistRowId
+import org.hyperstarit.keepitapp.data.withParentsInStep
 
 /**
  * A full notebook to measure with, the same one every time: [NOTES] notes of all kinds, and on top a
@@ -80,7 +81,7 @@ internal object TestNotes {
                 indent = if (at % 4 == 2) 1 else 0,
                 order = at,
             )
-        },
+        }.withParentsInStep(),
     )
 
     /** A picture the size of a phone's photo, with enough in it that it takes work to read. */

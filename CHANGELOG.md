@@ -14,6 +14,10 @@ app. Earlier versions are on the [releases page](https://github.com/Richy1989/ke
 
 - Dragging a checklist item that has sub-items could leave them to the item above, when it was let go among
   the sub-items of another or drifted to the side. In the Android app it now always keeps them — fixed.
+- A checklist item could look like a sub-item of the one above it while it belonged to a ticked item that
+  shows further down, and then stayed behind when its seeming parent was dragged. Items are now nested
+  under the one you see above them, and lists that have this are put right when opened in the Android
+  app — fixed on web and Android.
 - Tapping somewhere in a text note to edit it scrolled the Android app to the start of the note — fixed. The
   line you tapped also stays in view when the keyboard opens.
 

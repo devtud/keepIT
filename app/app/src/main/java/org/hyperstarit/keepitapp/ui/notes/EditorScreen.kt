@@ -109,6 +109,7 @@ import org.hyperstarit.keepitapp.data.offline.changedFields
 import org.hyperstarit.keepitapp.data.offline.notYetIn
 import org.hyperstarit.keepitapp.data.rowsToSave
 import org.hyperstarit.keepitapp.data.textFromChecklist
+import org.hyperstarit.keepitapp.data.withParentsInStep
 import org.hyperstarit.keepitapp.dev.Perf
 import org.hyperstarit.keepitapp.dev.PerfScreen
 import org.hyperstarit.keepitapp.dev.PerfScrolling
@@ -238,7 +239,8 @@ fun EditorScreen(
         color = n.color
         background = n.background
         items.clear()
-        n.checklistItems.sortedBy { it.order }.forEach { items.add(EditableItem(it.id, it.text, it.isChecked, it.indent, caret = 0)) }
+        n.checklistItems.sortedBy { it.order }.withParentsInStep()
+            .forEach { items.add(EditableItem(it.id, it.text, it.isChecked, it.indent, caret = 0)) }
         listIds = n.listIds.toSet()
         persistedContent = contentSignature()
         savedContent = n.asSaved()
@@ -428,7 +430,7 @@ fun EditorScreen(
 
         // Trimmed, as a save sends them, so a trailing space being typed isn't taken for a rename.
         val mine = checklist.asDtos().map { it.copy(text = it.text.trim()) }
-        val merged = mergeChecklist(base, mine, theirs)
+        val merged = mergeChecklist(base, mine, theirs).withParentsInStep()
         val byId = items.associateBy { it.id }
         val next = merged.map { row ->
             byId[row.id]?.also { item ->
@@ -463,7 +465,7 @@ fun EditorScreen(
             type = remote.type
             body = TextFieldValue(remote.body.orEmpty())
             items.clear()
-            remote.checklistItems.orEmpty().forEach { items.add(EditableItem(it.id, it.text, it.isChecked, it.indent, caret = 0)) }
+            remote.checklistItems.orEmpty().withParentsInStep().forEach { items.add(EditableItem(it.id, it.text, it.isChecked, it.indent, caret = 0)) }
             savedContent = saved.copy(type = remote.type, body = remote.body, checklistItems = remote.checklistItems)
         } else {
             if (mine.title == saved.title && remote.title != saved.title) {

@@ -87,6 +87,47 @@ class ChecklistDragTest {
         }
     }
 
+    /** Whether each row that isn't ticked has for sub-items just the ones that show under it. */
+    private fun List<ChecklistItemDto>.showsWhatItIs(): Boolean {
+        val shown = indices.filter { !this[it].isChecked }
+        return (shown.isEmpty() || this[shown.first()].indent == 0) && shown.withIndex().all { (at, row) ->
+            this[row].indent == 1 ||
+                shown.drop(at + 1).takeWhile { this[it].indent == 1 } == childIndicesOf(row).filter { !this[it].isChecked }
+        }
+    }
+
+    @Test
+    fun `a sub-item never shows under a row it does not belong to`() {
+        // c is X's, and X is ticked and so not on show: it looked like P's, and P left it behind.
+        val list = list("P X* -c")
+        assertFalse(list.showsWhatItIs())
+        assertEquals("P X -c", list.withParentsInStep().spec())
+
+        val random = Random(2)
+        var mended = 0
+        repeat(20_000) {
+            val any = List(random.nextInt(1, 10)) { at ->
+                ChecklistItemDto("i$at", "r$at", random.nextInt(3) == 0, indent = random.nextInt(2), order = at)
+            }.normalizedIndents()
+            val rows = any.withParentsInStep()
+            if (rows != any) mended++
+            assertTrue(rows.spec(), rows.showsWhatItIs())
+
+            // And it stays so, whichever row is dragged where.
+            val index = random.nextInt(rows.size)
+            val slot = random.nextInt(rows.draggedAmong(index).size + 1)
+            val drop = rows.dropAt(index, slot, random.nextInt(-1, 2), canNest = true)
+            val next = rows.placedAs(rows.withRowDropped(index, drop))
+            assertTrue("${rows.spec()} | r$index to $drop | ${next.spec()}", next.showsWhatItIs())
+        }
+        assertTrue("$mended lists were mended", mended > 1000)
+    }
+
+    @Test
+    fun `a ticked row taken out of a group that is not done goes below it`() {
+        assertEquals("P -b* -c X*", drag("P -b* -X* -c", "X", push = -1))
+    }
+
     @Test
     fun `a row without sub-items still goes anywhere`() {
         assertEquals("A -a B -D -b", dragBy("A -a B -b D", "D", -0.6f))
@@ -186,8 +227,7 @@ class ChecklistDragTest {
             }.normalizedIndents()
             val index = random.nextInt(rows.size)
             val among = rows.draggedAmong(index)
-            val slot = random.nextInt(among.size + 1)
-            val drop = rows.dropAt(index, slot, random.nextInt(-1, 2), canNest = true)
+            val drop = rows.dropAt(index, random.nextInt(among.size + 1), random.nextInt(-1, 2), canNest = true)
             val next = rows.placedAs(rows.withRowDropped(index, drop))
             val told = "round $round: ${rows.spec()} | r$index to $drop | ${next.spec()}"
 
@@ -198,7 +238,7 @@ class ChecklistDragTest {
             val moving = rows.draggedWith(index).map { rows[it].id }
             val rest = among.map { rows[it].id }
             val shown = next.filter { it.isChecked == rows[index].isChecked }.map { it.id }
-            assertEquals(told, rest.take(slot) + moving + rest.drop(slot), shown)
+            assertEquals(told, rest.take(drop.slot) + moving + rest.drop(drop.slot), shown)
             assertEquals(told, drop.indent, next.first { it.id == rows[index].id }.indent)
 
             // The half that isn't on show keeps its levels and its order.
