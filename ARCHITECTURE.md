@@ -1109,6 +1109,10 @@ is typed, checklist editing in `ChecklistEditor.kt`, color, share sheet, reminde
 notifications inbox, settings (theme, notification + exact-alarm permissions, display name,
 change password, about/version — a theme for this device only and no accent, see below).
 
+**Measuring** (`dev/`) is for test builds only: `BuildConfig.DEV` is a constant, so a release has it compiled
+away. `Perf` takes Android's own account of each frame (`FrameMetrics`) and files it under what the user was
+doing then (`FrameLog`); `Settings → Performance` shows the numbers, and nothing sends them anywhere.
+
 **Settings** (`ui/settings/`) is a short top level that leads to sub-pages, each its own route in
 `SettingsRoutes` (registered in `AppRoot`'s `MainNav`). The top level is the account card (in
 standalone mode the device's), the theme (a dialog: four choices need no page), and rows into

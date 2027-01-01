@@ -27,7 +27,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import org.hyperstarit.keepitapp.AppContainer
+import org.hyperstarit.keepitapp.BuildConfig
 import org.hyperstarit.keepitapp.data.SessionState
+import org.hyperstarit.keepitapp.dev.PerformanceScreen
 import org.hyperstarit.keepitapp.ui.auth.LoginScreen
 import org.hyperstarit.keepitapp.ui.notes.EditorScreen
 import org.hyperstarit.keepitapp.ui.notes.NotesScreen
@@ -203,6 +205,11 @@ private fun MainNav(container: AppContainer, pendingDestination: MutableState<De
         }
         composable(SettingsRoutes.ABOUT) {
             AboutSettingsScreen(container = container, onBack = { nav.popBackStack() })
+        }
+        if (BuildConfig.DEV) {
+            composable(SettingsRoutes.PERFORMANCE) {
+                PerformanceScreen(container = container, onBack = { nav.popBackStack() })
+            }
         }
         // Standalone → server: the sign-in form, handing this device's notes to the account.
         composable("connect") {

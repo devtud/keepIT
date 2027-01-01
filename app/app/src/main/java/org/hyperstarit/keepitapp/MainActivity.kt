@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toArgb
 import org.hyperstarit.keepitapp.data.Sso
 import org.hyperstarit.keepitapp.data.SsoLink
+import org.hyperstarit.keepitapp.dev.Perf
 import org.hyperstarit.keepitapp.ui.AppRoot
 import org.hyperstarit.keepitapp.ui.Destination
 import org.hyperstarit.keepitapp.ui.theme.KeepITAppTheme
@@ -34,6 +35,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Perf.watch(this)
         val appearance = appContainer.appearance
         // Before the first frame, so the bars are right from the start rather than one frame later.
         applySystemChrome(currentPalette())

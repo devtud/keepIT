@@ -107,6 +107,9 @@ import org.hyperstarit.keepitapp.data.offline.changedFields
 import org.hyperstarit.keepitapp.data.offline.notYetIn
 import org.hyperstarit.keepitapp.data.rowsToSave
 import org.hyperstarit.keepitapp.data.textFromChecklist
+import org.hyperstarit.keepitapp.dev.Perf
+import org.hyperstarit.keepitapp.dev.PerfScreen
+import org.hyperstarit.keepitapp.dev.PerfScrolling
 import org.hyperstarit.keepitapp.ui.markdown.HighlightMarks
 import org.hyperstarit.keepitapp.ui.markdown.MarkdownText
 import org.hyperstarit.keepitapp.ui.markdown.applyMarkdown
@@ -136,6 +139,8 @@ fun EditorScreen(
     initialTitle: String? = null,
     initialBody: String? = null,
 ) {
+    remember { Perf.action("Opening a note", forMs = 700); true }
+    Perf.count("Editor screen")
     val repo = container.notesRepo
     val scope = rememberCoroutineScope()
     val lists by repo.lists.collectAsState()
@@ -171,6 +176,9 @@ fun EditorScreen(
     var background by remember { mutableStateOf<String?>(null) }
     val density = LocalDensity.current
     val bodyScroll = rememberScrollState()
+    val kind = if (type == NoteTypes.CHECKLIST) "Checklist" else "Text note"
+    PerfScreen(kind)
+    PerfScrolling("$kind, scrolling", bodyScroll)
     val checklist = remember { ChecklistState(scope, bodyScroll, density) }
     SideEffect { checklist.canNest = canNest }
     val items = checklist.items
@@ -623,7 +631,9 @@ fun EditorScreen(
 
     // Autosave: debounce edits so typing and checkbox toggles reach the outbox within a moment,
     // instead of living only in volatile UI state until the editor closes.
-    val editSignature = editSignatureOf(type, title, body.text, color, background, listIds, items)
+    val editSignature = Perf.time("Editor: copy to compare") {
+        editSignatureOf(type, title, body.text, color, background, listIds, items)
+    }
     var savedSignature by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(loaded) {
         // Baseline the loaded content so merely opening a note doesn't enqueue a redundant save.
@@ -910,7 +920,10 @@ fun EditorScreen(
                 BodyField(
                     value = body,
                     // Enter inside a list starts the next item (or ends the list on an empty one).
-                    onValueChange = { body = continueListOnEnter(body, it).capped(NoteLimits.BODY) },
+                    onValueChange = {
+                        Perf.action("Text note, typing")
+                        body = continueListOnEnter(body, it).capped(NoteLimits.BODY)
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (body.text.length >= NoteLimits.BODY) {

@@ -27,6 +27,7 @@ import org.commonmark.node.ListItem
 import org.commonmark.node.Node
 import org.commonmark.node.StrongEmphasis
 import org.commonmark.node.ThematicBreak
+import org.hyperstarit.keepitapp.dev.Perf
 import org.hyperstarit.keepitapp.ui.theme.KeepItPalette
 
 /**
@@ -48,7 +49,9 @@ class MarkdownVisualTransformation(
     private val metrics: LineMetrics = LineMetrics.Roboto,
 ) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText =
-        TransformedText(markdownHighlight(text.text, palette, metrics), OffsetMapping.Identity)
+        Perf.time("Editor: style the Markdown") {
+            TransformedText(markdownHighlight(text.text, palette, metrics), OffsetMapping.Identity)
+        }
 
     // Equal per theme and font: the field re-filters when one of them changes, and only then.
     override fun equals(other: Any?): Boolean =

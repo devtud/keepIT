@@ -77,6 +77,7 @@ import org.hyperstarit.keepitapp.data.NotesRepository
 import org.hyperstarit.keepitapp.data.ensureUtc
 import org.hyperstarit.keepitapp.data.inDisplayOrder
 import org.hyperstarit.keepitapp.data.offline.PendingOp
+import org.hyperstarit.keepitapp.dev.Perf
 import org.hyperstarit.keepitapp.ui.markdown.MarkdownText
 import org.hyperstarit.keepitapp.ui.theme.BoxShadow
 import org.hyperstarit.keepitapp.ui.theme.KeepItColors
@@ -129,6 +130,7 @@ fun NoteCard(
      */
     onLongClick: (() -> Unit)?,
 ) {
+    Perf.count("Note card")
     val scope = rememberCoroutineScope()
     val swatch = noteSwatch(note.color)
     val palette = LocalKeepItPalette.current

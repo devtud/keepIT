@@ -50,6 +50,7 @@ import org.commonmark.node.Text as TextNode
 import org.commonmark.node.ThematicBreak
 import org.commonmark.parser.IncludeSourceSpans
 import org.commonmark.parser.Parser
+import org.hyperstarit.keepitapp.dev.Perf
 import org.hyperstarit.keepitapp.ui.theme.KeepItColors
 import org.hyperstarit.keepitapp.ui.theme.KeepItPalette
 import org.hyperstarit.keepitapp.ui.theme.LocalKeepItPalette
@@ -102,7 +103,7 @@ fun MarkdownText(
     maxLines: Int = Int.MAX_VALUE,
 ) {
     val palette = LocalKeepItPalette.current
-    val rendered = remember(source, palette) { markdownToAnnotated(source, palette) }
+    val rendered = remember(source, palette) { Perf.time("Card: read the Markdown") { markdownToAnnotated(source, palette) } }
     Text(
         text = rendered,
         modifier = modifier,

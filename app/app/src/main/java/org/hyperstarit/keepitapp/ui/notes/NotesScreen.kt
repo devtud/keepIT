@@ -141,6 +141,9 @@ import org.hyperstarit.keepitapp.data.offline.SyncProblem
 import org.hyperstarit.keepitapp.data.offline.SyncStatus
 import org.hyperstarit.keepitapp.data.offline.followsNoteOrder
 import org.hyperstarit.keepitapp.data.offline.membershipOf
+import org.hyperstarit.keepitapp.dev.Perf
+import org.hyperstarit.keepitapp.dev.PerfScreen
+import org.hyperstarit.keepitapp.dev.PerfScrolling
 import org.hyperstarit.keepitapp.ui.auth.UnsyncedSignOutDialog
 import org.hyperstarit.keepitapp.ui.markdown.HighlightMarks
 import org.hyperstarit.keepitapp.ui.settings.ProfilePicture
@@ -303,6 +306,11 @@ fun NotesScreen(
         dragged.isPinned && others.isEmpty() -> false
         else -> null
     }
+
+    PerfScreen("Notes")
+    Perf.count("Notes screen")
+    LaunchedEffect(visible.isNotEmpty()) { if (visible.isNotEmpty()) Perf.notesShown() }
+    LaunchedEffect(draggingId != null) { Perf.during("Notes, dragging", draggingId != null) }
 
     val selectedNotes = visible.filter { it.id in selectedIds }
     val selecting = selectedNotes.isNotEmpty()
@@ -680,6 +688,7 @@ fun NotesScreen(
             }
 
             val gridState = rememberLazyStaggeredGridState()
+            PerfScrolling("Notes, scrolling", gridState)
             // Swaps two notes while one is dragged over the other. Where the groups have labels,
             // the dragged note takes the group of the one it passes (or of the empty group's strip),
             // so it shows pinned or unpinned while still in the hand. Elsewhere (the archive) a

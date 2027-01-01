@@ -127,6 +127,7 @@ import org.hyperstarit.keepitapp.data.suggestFromChecked
 import org.hyperstarit.keepitapp.data.withCheckedAt
 import org.hyperstarit.keepitapp.data.withIndentAt
 import org.hyperstarit.keepitapp.data.withRowDropped
+import org.hyperstarit.keepitapp.dev.Perf
 import org.hyperstarit.keepitapp.ui.markdown.BODY_LINE_HEIGHT
 import org.hyperstarit.keepitapp.ui.theme.KeepItColors
 import org.hyperstarit.keepitapp.ui.theme.noteSp
@@ -322,6 +323,7 @@ internal class ChecklistState(
 
     /** Applies the parent/child checked rule to the rows. */
     fun toggle(index: Int, checked: Boolean) {
+        Perf.action("Checklist, ticking", forMs = 500)
         val next = asDtos().withCheckedAt(index, checked)
         next.forEachIndexed { at, dto -> items[at].isChecked = dto.isChecked }
         typing = null
@@ -356,6 +358,7 @@ internal class ChecklistState(
      * one typed is Enter, which starts the next row, and text that brings its own becomes rows.
      */
     fun edit(index: Int, next: TextFieldValue) {
+        Perf.action("Checklist, typing")
         val item = items[index]
         when {
             isEnterTyped(item.text, next.text, next.selection.max) -> insertAfter(index)
@@ -410,7 +413,10 @@ internal class ChecklistState(
     fun rowGone(item: EditableItem) {
         spans.remove(item.localId)
         places.remove(item.localId)
-        if (drag?.id == item.localId) drag = null
+        if (drag?.id == item.localId) {
+            drag = null
+            Perf.during("Checklist, dragging", false)
+        }
     }
 
     /**
@@ -422,6 +428,7 @@ internal class ChecklistState(
         settling = null
         val dragged = RowDrag(item.localId, grabbedAt, isSwipe)
         drag = dragged
+        Perf.during("Checklist, dragging", true)
         dragBy(Offset.Zero)
         if (!isSwipe) scope.launch { scrollAtEdges(dragged) }
     }
@@ -505,6 +512,8 @@ internal class ChecklistState(
         val dragged = drag ?: return
         val landing = landingOf(dragged)
         drag = null
+        // For a moment more: the rows still glide to their places.
+        Perf.action("Checklist, dragging", forMs = 400)
         if (landing == null) return
 
         val head = items[landing.index]
@@ -529,6 +538,7 @@ internal class ChecklistState(
     fun cancelDrag() {
         val dragged = drag ?: return
         drag = null
+        Perf.action("Checklist, dragging", forMs = 400)
         settle(dragged, dragged.block, x = dragged.nudge.value, y = dragged.down)
     }
 
@@ -556,7 +566,7 @@ internal fun ChecklistEditor(state: ChecklistState, canEdit: Boolean, liftedColo
     val items = state.items
     // The sections come from the same rule the web uses: a partial group repeats its unchecked
     // parent as a greyed heading above the checked children.
-    val sections = state.asDtos().sections()
+    val sections = Perf.time("Checklist: sort the rows") { state.asDtos().sections() }
     val tickedCount = sections.completed.count { it is ChecklistDisplayRow.Item }
     // The ticked row offered for the new one being typed, if any (see [suggestFromChecked]).
     val typingIndex = items.indexOfFirst { it.localId == state.typing }
@@ -634,6 +644,7 @@ private fun ChecklistRow(
     canEdit: Boolean,
     liftedColor: Color,
 ) {
+    Perf.count("Checklist row")
     // Focus a freshly added row once it's composed (Enter / Add item).
     LaunchedEffect(Unit) {
         if (item.localId == state.focusTarget) {

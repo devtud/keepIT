@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.hyperstarit.keepitapp.AppContainer
+import org.hyperstarit.keepitapp.BuildConfig
 import org.hyperstarit.keepitapp.data.SessionState
 import org.hyperstarit.keepitapp.data.ThemePref
 import org.hyperstarit.keepitapp.ui.theme.KeepItColors
@@ -54,6 +55,9 @@ object SettingsRoutes {
     const val DATA = "settings/data"
     const val ABOUT = "settings/about"
     const val TEXT_SIZE = "settings/text-size"
+
+    /** Test builds only. */
+    const val PERFORMANCE = "settings/performance"
 }
 
 /**
@@ -135,6 +139,16 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onOpen: (route: 
                 onClick = { onOpen(SettingsRoutes.ABOUT) },
                 trailing = { SettingsValue(appVersion) },
             )
+            if (BuildConfig.DEV) {
+                SettingsDivider()
+                SettingsRow(
+                    icon = Icons.Outlined.Info,
+                    title = "Performance",
+                    summary = "Only in this test app",
+                    chevron = true,
+                    onClick = { onOpen(SettingsRoutes.PERFORMANCE) },
+                )
+            }
         }
     }
 
