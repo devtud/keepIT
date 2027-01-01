@@ -1528,25 +1528,18 @@ Endpoints (all under the note): `POST /api/notes/{id}/media` (multipart, one fil
 arrives, instead of reflowing the grid), `byteSize`, `order` and `createdAtUtc` — no URLs; clients
 build the path and fetch the bytes as an authenticated request.
 
-**Processing (ImageSharp).** Originals are re-encoded, not stored verbatim: long edge capped at
+**Processing (libvips).** Originals are re-encoded, not stored verbatim: long edge capped at
 2560, EXIF orientation applied and then *all* metadata stripped. That last part is the point —
 phone photos carry GPS, and a shared note would otherwise hand a collaborator the coordinates of
 the photographer's home. The trade-off is that pixel-exact originals are not preserved. Animated
 GIFs pass through untouched and thumbnail from their first frame. HEIC gets its own ISO-BMFF brand
 check so it can be refused *by name*, since iPhone-on-Safari users hit it constantly.
 
-ImageSharp is licensed to keepIT under the Six Labors Split License's open-source terms, which make
-it Apache 2.0. Its builds since 4.x, and 3.2 on the 3.x line, also check for a **license key**
-before compiling: a Release build without one fails, a Debug build only warns. keepIT has a free
-community key (2026-10, valid two years), and Six Labors forbids publishing it, so it is never
-committed. Locally it is `keepIT/keepITCore/sixlabors.lic` (gitignored and kept out of every
-Docker build context), which `dotnet build -c Release` finds by itself. CI reads the
-`SIXLABORS_LICENSE_KEY` secret, which must exist both as an Actions secret and as a Dependabot
-secret, since Dependabot's PRs see only the latter. A Docker build gets it as a BuildKit secret
-(`--secret id=sixlabors_license`), mounted for the publish step only, so no image layer holds it.
-Anyone else who builds the image needs a key of their own (free, from licensing.sixlabors.com);
-pulling it from Docker Hub needs none. When the key expires, every Release build fails until it is
-renewed and the secret replaced.
+The work is done by libvips through NetVips (`Service/Pictures.cs`); both come as NuGet packages
+with the native library inside, so neither a build nor the image needs anything more. A large JPEG
+is shrunk while it is decoded, so a photo is never in memory at full size. Pictures are stored in
+sRGB. It replaced ImageSharp, whose 4.x refuses a Release build without a license key and whose 3.x
+has open security advisories.
 
 **Limits:** 10 MB per image, 100 megapixels per image and 10 images per note, all configurable
 under `App:Media`. Together, an account's attachments may take 5 GiB (`MaxBytesPerUser`, a `SUM` over

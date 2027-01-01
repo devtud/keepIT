@@ -1,10 +1,6 @@
 using keepITCore.Infrastructure;
 using Microsoft.Extensions.Options;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp.Formats.Gif;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.Processing;
+using NetVips;
 
 namespace keepITCore.Service;
 
@@ -63,8 +59,6 @@ public class NoteMediaProcessor
 {
     private const int MaxOriginalEdge = 2560;
     private const int ThumbnailEdge = 400;
-    private const int JpegQuality = 88;
-
     /// <summary>Uploads processed at the same time; the rest wait their turn.</summary>
     public const int MaxConcurrentDecodes = 2;
 
@@ -72,14 +66,6 @@ public class NoteMediaProcessor
     /// Shared by every instance: the processor is scoped, but memory is a whole-process budget.
     /// </summary>
     private static readonly SemaphoreSlim DecodeSlots = new(MaxConcurrentDecodes, MaxConcurrentDecodes);
-
-    /// <summary>
-    /// First frame only. Every frame decodes to a full canvas, so a small GIF with thousands of
-    /// frames would otherwise cost thousands of images' memory. It loses nothing: a GIF is stored
-    /// as uploaded and thumbnailed from frame one, and other formats are re-encoded as a single
-    /// JPEG frame anyway.
-    /// </summary>
-    private static readonly DecoderOptions Decoding = new() { MaxFrames = 1 };
 
     private readonly long _maxPixels;
 
@@ -104,21 +90,10 @@ public class NoteMediaProcessor
     /// <returns>The JPEG preview, positioned at its start.</returns>
     public async Task<MemoryStream> CreatePreviewAsync(Stream original, CancellationToken ct)
     {
-        using var image = await Image.LoadAsync(original, ct);
-
-        // Never upscale: ResizeMode.Max grows an image smaller than the box.
-        if (image.Width > PreviewEdge || image.Height > PreviewEdge)
-            image.Mutate(x => x.Resize(new ResizeOptions
-            {
-                Mode = ResizeMode.Max,
-                Size = new Size(PreviewEdge, PreviewEdge),
-            }));
-        image.Mutate(x => x.BackgroundColor(Color.White)); // a GIF can be transparent
-
-        var preview = new MemoryStream();
-        await image.SaveAsJpegAsync(preview, new JpegEncoder { Quality = JpegQuality }, ct);
-        preview.Position = 0;
-        return preview;
+        using var buffer = new MemoryStream();
+        await original.CopyToAsync(buffer, ct);
+        using var image = Pictures.Fit(buffer.ToArray(), PreviewEdge);
+        return new MemoryStream(Pictures.Jpeg(image));
     }
 
     /// <summary>Validates and processes an upload, once one of the decode slots is free.</summary>
@@ -159,65 +134,35 @@ public class NoteMediaProcessor
 
         try
         {
+            var bytes = upload.ToArray();
+
             // The header alone, without decoding: dimensions cost nothing to claim.
-            var info = await Image.IdentifyAsync(Decoding, upload, ct);
-            if ((long)info.Width * info.Height > _maxPixels)
+            int width, height;
+            bool isGif;
+            using (var header = Pictures.Open(bytes))
+            {
+                (width, height, isGif) = (header.Width, header.Height, Pictures.FormatOf(header) == "gif");
+            }
+            if ((long)width * height > _maxPixels)
                 return new MediaProcessResult(null, MediaRejection.TooManyPixels);
 
-            upload.Position = 0;
-            using var image = await Image.LoadAsync(Decoding, upload, ct);
-
-            // Orientation is applied here; AutoOrient plus stripping metadata below means a sideways
-            // phone photo displays upright on every client with no client-side EXIF logic.
-            image.Mutate(x => x.AutoOrient());
-            image.Metadata.ExifProfile = null;
-            image.Metadata.XmpProfile = null;
-            image.Metadata.IptcProfile = null;
+            // Upright here, and without metadata once written, so a sideways phone photo displays
+            // upright on every client with no client-side EXIF logic. Decoded once, into memory: the
+            // thumbnail is made from the same pixels.
+            using var fitted = Pictures.Fit(bytes, MaxOriginalEdge);
+            using var image = fitted.CopyMemory();
+            using var thumb = image.ThumbnailImage(ThumbnailEdge, height: ThumbnailEdge, size: Enums.Size.Down);
+            var thumbnail = new MemoryStream(Pictures.Jpeg(thumb));
 
             // Animated GIFs would lose their frames through a resize/JPEG encode, so they are stored
             // as-is and thumbnailed from the first frame only.
-            var isGif = image.Metadata.DecodedImageFormat is GifFormat;
-
-            var original = new MemoryStream();
-            string extension;
-
-            if (isGif)
-            {
-                upload.Position = 0;
-                await upload.CopyToAsync(original, ct);
-                extension = ".gif";
-            }
-            else
-            {
-                if (image.Width > MaxOriginalEdge || image.Height > MaxOriginalEdge)
-                    image.Mutate(x => x.Resize(new ResizeOptions
-                    {
-                        Mode = ResizeMode.Max,
-                        Size = new Size(MaxOriginalEdge, MaxOriginalEdge),
-                    }));
-                image.Mutate(x => x.BackgroundColor(Color.White));
-
-                await image.SaveAsJpegAsync(original, new JpegEncoder { Quality = JpegQuality }, ct);
-                extension = ".jpg";
-            }
-
-            original.Position = 0;
-
-            using var thumb = image.Clone(x => x.Resize(new ResizeOptions
-            {
-                Mode = ResizeMode.Max,
-                Size = new Size(ThumbnailEdge, ThumbnailEdge),
-            }).BackgroundColor(Color.White));
-
-            var thumbnail = new MemoryStream();
-            await thumb.SaveAsJpegAsync(thumbnail, new JpegEncoder { Quality = JpegQuality }, ct);
-            thumbnail.Position = 0;
-
             return new MediaProcessResult(
-                new ProcessedImage(original, extension, image.Width, image.Height, thumbnail, ".jpg"),
+                isGif
+                    ? new ProcessedImage(new MemoryStream(bytes), ".gif", width, height, thumbnail, ".jpg")
+                    : new ProcessedImage(new MemoryStream(Pictures.Jpeg(image)), ".jpg", image.Width, image.Height, thumbnail, ".jpg"),
                 MediaRejection.None);
         }
-        catch (Exception ex) when (ImageService.IsUnreadable(ex))
+        catch (VipsException)
         {
             return new MediaProcessResult(null, MediaRejection.Corrupt);
         }

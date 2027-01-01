@@ -1,11 +1,6 @@
 using keepITCore.Infrastructure;
 using Microsoft.Extensions.Options;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp.Formats.Gif;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.Processing;
+using NetVips;
 
 namespace keepITCore.Service
 {
@@ -18,11 +13,6 @@ namespace keepITCore.Service
     /// </summary>
     public class ImageService(IOptions<MediaOptions> options)
     {
-        private const int JpegQuality = 88;
-
-        /// <summary>First frame only: it is a face, not an animation (a GIF is kept as uploaded).</summary>
-        private static readonly DecoderOptions Decoding = new() { MaxFrames = 1 };
-
         /// <summary>
         /// Validates the file's magic bytes and, if it's a real image, writes it without its
         /// metadata to <paramref name="uploadDir"/> under a generated name.
@@ -41,26 +31,14 @@ namespace keepITCore.Service
 
             using var upload = new MemoryStream();
             await file.CopyToAsync(upload, ct);
-            if (await StripAsync(upload, ct) is not { } stripped) return null;
-            await using var content = stripped.Content;
+            if (Strip(upload.ToArray()) is not { } stripped) return null;
 
             // Don't trust the client filename — generate our own, extension included.
             var fileName = $"{Guid.NewGuid():N}{stripped.Extension}";
-            await using var stream = File.Create(Path.Combine(uploadDir, fileName));
-            await content.CopyToAsync(stream, ct);
+            await File.WriteAllBytesAsync(Path.Combine(uploadDir, fileName), stripped.Content, ct);
 
             return fileName;
         }
-
-        /// <summary>
-        /// Whether an exception from decoding means the bytes are no usable picture. ImageSharp has
-        /// exceptions for that, but a cut-off JPEG makes its decoder throw a NullReferenceException.
-        /// The bytes are in memory by then, so nothing else can be behind one, and a 500 would have
-        /// the app try the same broken file for ever.
-        /// </summary>
-        public static bool IsUnreadable(Exception ex) =>
-            ex is ImageFormatException or NotSupportedException or NullReferenceException
-                or IndexOutOfRangeException or ArgumentException or OverflowException;
 
         /// <summary>
         /// Removes the metadata from a stored picture, in place. The format stays, since the file's
@@ -72,27 +50,24 @@ namespace keepITCore.Service
         public async Task<bool> StripStoredAsync(string path, CancellationToken ct)
         {
             if (!File.Exists(path)) return false;
-            using var stored = new MemoryStream(await File.ReadAllBytesAsync(path, ct));
+            var stored = await File.ReadAllBytesAsync(path, ct);
             try
             {
-                var info = await Image.IdentifyAsync(Decoding, stored, ct);
-                if (info.Metadata.ExifProfile is null && info.Metadata.XmpProfile is null
-                    && info.Metadata.IptcProfile is null)
-                    return false;
+                using var header = Pictures.Open(stored);
+                if (!Pictures.HasMetadata(header)) return false;
             }
-            catch (Exception ex) when (IsUnreadable(ex))
+            catch (VipsException)
             {
                 return false;
             }
 
-            if (await StripAsync(stored, ct) is not { } stripped) return false;
-            await using var content = stripped.Content;
+            if (Strip(stored) is not { } stripped) return false;
 
             // Aside and moved into place: a reader never sees half a picture.
             var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
             try
             {
-                await using (var file = File.Create(tmp)) await content.CopyToAsync(file, ct);
+                await File.WriteAllBytesAsync(tmp, stripped.Content, ct);
                 File.Move(tmp, path, overwrite: true);
             }
             catch
@@ -108,53 +83,27 @@ namespace keepITCore.Service
         /// transparency. A GIF is returned as it is: re-encoding would lose its animation, and it has
         /// no place for a camera's metadata.
         /// </summary>
-        /// <param name="picture">The picture, seekable.</param>
-        /// <param name="ct">Cancellation token.</param>
-        /// <returns>The bytes from their start and the extension for them; null when it can't be read or is too large.</returns>
-        private async Task<(MemoryStream Content, string Extension)?> StripAsync(MemoryStream picture, CancellationToken ct)
+        /// <param name="picture">The picture's bytes.</param>
+        /// <returns>The bytes and the extension for them; null when it can't be read or is too large.</returns>
+        private (byte[] Content, string Extension)? Strip(byte[] picture)
         {
             try
             {
-                picture.Position = 0;
-                var info = await Image.IdentifyAsync(Decoding, picture, ct);
-                if ((long)info.Width * info.Height > options.Value.MaxImagePixels) return null;
+                using var stored = Pictures.Open(picture);
+                if ((long)stored.Width * stored.Height > options.Value.MaxImagePixels) return null;
 
-                var result = new MemoryStream();
-                picture.Position = 0;
-                if (info.Metadata.DecodedImageFormat is GifFormat)
+                var format = Pictures.FormatOf(stored);
+                if (format == "gif") return (picture, ".gif");
+
+                using var upright = stored.Autorot();
+                return format switch
                 {
-                    await picture.CopyToAsync(result, ct);
-                    result.Position = 0;
-                    return (result, ".gif");
-                }
-
-                using var image = await Image.LoadAsync(Decoding, picture, ct);
-                image.Mutate(x => x.AutoOrient());
-                image.Metadata.ExifProfile = null;
-                image.Metadata.XmpProfile = null;
-                image.Metadata.IptcProfile = null;
-
-                string extension;
-                switch (info.Metadata.DecodedImageFormat?.Name)
-                {
-                    case "PNG":
-                        image.Metadata.GetPngMetadata().TextData.Clear();
-                        await image.SaveAsPngAsync(result, new PngEncoder(), ct);
-                        extension = ".png";
-                        break;
-                    case "WEBP":
-                        await image.SaveAsWebpAsync(result, ct);
-                        extension = ".webp";
-                        break;
-                    default:
-                        await image.SaveAsJpegAsync(result, new JpegEncoder { Quality = JpegQuality }, ct);
-                        extension = ".jpg";
-                        break;
-                }
-                result.Position = 0;
-                return (result, extension);
+                    "png" => (upright.PngsaveBuffer(keep: Enums.ForeignKeep.Icc), ".png"),
+                    "webp" => (upright.WebpsaveBuffer(keep: Enums.ForeignKeep.Icc), ".webp"),
+                    _ => (upright.JpegsaveBuffer(q: Pictures.JpegQuality, keep: Enums.ForeignKeep.Icc), ".jpg"),
+                };
             }
-            catch (Exception ex) when (IsUnreadable(ex))
+            catch (VipsException)
             {
                 return null;
             }

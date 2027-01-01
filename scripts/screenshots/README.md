@@ -45,8 +45,7 @@ Build the single-container image **as the version the screenshots will ship with
 footer and both About pages print it. From the repo root:
 
 ```bash
-docker build --secret id=sixlabors_license,src=keepIT/keepITCore/sixlabors.lic \
-    --build-arg VERSION=1.0.0 --build-arg COMMIT="$(git rev-parse --short HEAD)" \
+docker build --build-arg VERSION=1.0.0 --build-arg COMMIT="$(git rev-parse --short HEAD)" \
     -f deploy/Dockerfile -t keepit-shots:local .
 docker run -d --name keepit-shots -p 127.0.0.1:18080:80 \
     -e Jwt__Key="$(openssl rand -hex 32)" -e App__WelcomeNote=false keepit-shots:local

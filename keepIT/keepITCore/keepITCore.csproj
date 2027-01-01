@@ -33,11 +33,12 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageReference Include="Scalar.AspNetCore" Version="3.6.0" />
     <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
-    <!-- A Release build needs a Six Labors license key (a Debug one only warns): keepIT has a
-         free community key, under the Split License's open-source terms (Apache 2.0). It must
-         never be committed: locally it is the gitignored sixlabors.lic next to this file, in CI
-         the SIXLABORS_LICENSE_KEY secret, and in Docker a build secret (ARCHITECTURE.md). -->
-    <PackageReference Include="SixLabors.ImageSharp" Version="4.1.4" />
+    <!-- Pictures: bindings to libvips, and libvips itself built for each platform keepIT runs or is
+         developed on (the runtime image needs no package for it). -->
+    <PackageReference Include="NetVips" Version="3.2.0" />
+    <PackageReference Include="NetVips.Native.linux-x64" Version="8.18.8" />
+    <PackageReference Include="NetVips.Native.linux-arm64" Version="8.18.8" />
+    <PackageReference Include="NetVips.Native.win-x64" Version="8.18.8" />
     <PackageReference Include="SourceGear.sqlite3" Version="3.55.0" />
     <PackageReference Include="SQLitePCLRaw.provider.e_sqlite3" Version="3.0.5" />
     <!-- Not used directly: Microsoft.IdentityModel.Tokens (under JwtBearer) asks for 10.0.2, which

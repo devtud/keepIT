@@ -1,5 +1,4 @@
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using NetVips;
 
 namespace keepITCore.Tests.TestHost;
 
@@ -9,34 +8,25 @@ public static class TestImages
     /// <summary>A solid-colour PNG of the given size.</summary>
     public static byte[] Png(int width, int height)
     {
-        using var image = new Image<Rgb24>(width, height, new Rgb24(40, 120, 200));
-        using var stream = new MemoryStream();
-        image.SaveAsPng(stream);
-        return stream.ToArray();
+        using var image = Solid(width, height, 40, 120, 200);
+        return image.PngsaveBuffer();
     }
 
     /// <summary>A solid-colour GIF of the given size.</summary>
     public static byte[] Gif(int width, int height)
     {
-        using var image = new Image<Rgba32>(width, height, new Rgba32(200, 60, 40));
-        using var stream = new MemoryStream();
-        image.SaveAsGif(stream);
-        return stream.ToArray();
+        using var image = Solid(width, height, 200, 60, 40);
+        return image.GifsaveBuffer();
     }
 
     /// <summary>An animated GIF whose frames are each a different solid colour.</summary>
     public static byte[] AnimatedGif(int width, int height, int frames)
     {
-        using var image = new Image<Rgba32>(width, height, new Rgba32(200, 60, 40));
-        for (var i = 1; i < frames; i++)
-        {
-            using var next = new Image<Rgba32>(width, height, new Rgba32((byte)(40 * i), 160, 90));
-            image.Frames.AddFrame(next.Frames.RootFrame);
-        }
-
-        using var stream = new MemoryStream();
-        image.SaveAsGif(stream);
-        return stream.ToArray();
+        // libvips holds an animation as one tall picture, cut into frames by its page height.
+        var all = Enumerable.Range(0, frames).Select(i => Solid(width, height, 200 - 40 * i, 60 + 30 * i, 40)).ToArray();
+        using var strip = Image.Arrayjoin(all, across: 1);
+        using var animation = strip.Mutate(image => image.Set(GValue.GIntType, "page-height", height));
+        return animation.GifsaveBuffer();
     }
 
     /// <summary>
@@ -123,7 +113,23 @@ public static class TestImages
     /// <summary>The pixel size of an encoded image.</summary>
     public static (int Width, int Height) SizeOf(byte[] encoded)
     {
-        var info = Image.Identify(encoded);
-        return (info.Width, info.Height);
+        using var image = Image.NewFromBuffer(encoded);
+        return (image.Width, image.Height);
+    }
+
+    /// <summary>A picture of one colour; a fourth number is its opacity.</summary>
+    public static Image Solid(int width, int height, params double[] colour)
+    {
+        using var black = Image.Black(width, height, bands: colour.Length);
+        using var coloured = black + colour;
+        return coloured.Cast(Enums.BandFormat.Uchar).Copy(interpretation: Enums.Interpretation.Srgb);
+    }
+
+    /// <summary>The colour of one pixel.</summary>
+    public static double[] PixelOf(byte[] encoded, Func<Image, (int X, int Y)> at)
+    {
+        using var image = Image.NewFromBuffer(encoded);
+        var (x, y) = at(image);
+        return image.Getpoint(x, y);
     }
 }

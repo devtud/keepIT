@@ -6,9 +6,7 @@ using keepITCore.Settings;
 using keepITCore.Tests.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Metadata.Profiles.Exif;
-using SixLabors.ImageSharp.PixelFormats;
+using NetVips;
 
 namespace keepITCore.Tests;
 
@@ -30,16 +28,20 @@ public sealed class StoredContentTests
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 
+    private static bool HasExif(byte[] encoded)
+    {
+        using var image = Image.NewFromBuffer(encoded);
+        return image.Contains("exif-data");
+    }
+
     /// <summary>A phone photo: a JPEG with a GPS position.</summary>
     private static byte[] PhotoWithGps()
     {
-        using var photo = new Image<Rgba32>(40, 30);
-        var exif = new ExifProfile();
-        exif.SetValue(ExifTag.GPSLatitude, [new Rational(48), new Rational(12), new Rational(30)]);
-        photo.Metadata.ExifProfile = exif;
-        using var bytes = new MemoryStream();
-        photo.SaveAsJpeg(bytes);
-        return bytes.ToArray();
+        using var plain = TestImages.Solid(40, 30, 90, 140, 60);
+        using var photo = plain.Mutate(image => image.Set(GValue.GStrType, "exif-ifd3-GPSLatitude", "48/1 12/1 30/1"));
+        var bytes = photo.JpegsaveBuffer();
+        Assert.True(HasExif(bytes));
+        return bytes;
     }
 
     [Theory]
@@ -52,20 +54,33 @@ public sealed class StoredContentTests
         var client = await api.CreateSignedInClientAsync();
         var note = (await CreateNoteAsync(client, "logo", "")).GetProperty("id").GetGuid();
         // A black square on nothing, large enough to have a preview of its own.
-        using var logo = new Image<Rgba32>(1500, 1500);
-        logo.ProcessPixelRows(rows =>
-        {
-            for (var y = 500; y < 1000; y++) rows.GetRowSpan(y)[500..1000].Fill(new Rgba32(0, 0, 0, 255));
-        });
-        using var png = new MemoryStream();
-        logo.SaveAsPng(png);
+        using var nothing = TestImages.Solid(1500, 1500, 0, 0, 0, 0);
+        using var logo = nothing.Insert(TestImages.Solid(500, 500, 0, 0, 0, 255), 500, 500);
 
-        var upload = await client.PostAsync($"/api/notes/{note}/media", Form(png.ToArray(), "logo.png"));
+        var upload = await client.PostAsync($"/api/notes/{note}/media", Form(logo.PngsaveBuffer(), "logo.png"));
         var id = (await upload.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        using var stored = Image.Load<Rgba32>(await client.GetByteArrayAsync($"/api/notes/{note}/media/{id}{size}"));
+        var stored = await client.GetByteArrayAsync($"/api/notes/{note}/media/{id}{size}");
 
-        Assert.True(stored[2, 2].R > 250, $"the corner is {stored[2, 2]}");
-        Assert.True(stored[stored.Width / 2, stored.Height / 2].R < 5);
+        Assert.True(TestImages.PixelOf(stored, _ => (2, 2))[0] > 250);
+        Assert.True(TestImages.PixelOf(stored, image => (image.Width / 2, image.Height / 2))[0] < 5);
+    }
+
+    [Fact]
+    public async Task A_sideways_phone_photo_is_stored_upright()
+    {
+        await using var api = new KeepItApiFactory();
+        var client = await api.CreateSignedInClientAsync();
+        var note = (await CreateNoteAsync(client, "photo", "")).GetProperty("id").GetGuid();
+        using var plain = TestImages.Solid(60, 30, 90, 140, 60);
+        using var sideways = plain.Mutate(image => image.Set(GValue.GIntType, "orientation", 6));
+
+        var upload = await client.PostAsync($"/api/notes/{note}/media", Form(sideways.JpegsaveBuffer(), "photo.jpg"));
+        var media = await upload.Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal((30, 60), (media.GetProperty("width").GetInt32(), media.GetProperty("height").GetInt32()));
+        var stored = await client.GetByteArrayAsync($"/api/notes/{note}/media/{media.GetProperty("id").GetGuid()}");
+        Assert.Equal((30, 60), TestImages.SizeOf(stored));
+        Assert.False(HasExif(stored));
     }
 
     [Fact]
@@ -76,15 +91,11 @@ public sealed class StoredContentTests
         var me = (await client.GetFromJsonAsync<JsonElement>("/api/auth/me")).GetProperty("id").GetGuid();
 
         (await client.PostAsync("/api/settings/uploadProfileImage", Form(PhotoWithGps(), "me.jpg"))).EnsureSuccessStatusCode();
-        using (var stored = Image.Load(await client.GetByteArrayAsync($"/api/settings/getProfileImage/{me}")))
-            Assert.Null(stored.Metadata.ExifProfile);
+        Assert.False(HasExif(await client.GetByteArrayAsync($"/api/settings/getProfileImage/{me}")));
 
-        using var round = new Image<Rgba32>(20, 20);
-        using var png = new MemoryStream();
-        round.SaveAsPng(png);
-        (await client.PostAsync("/api/settings/uploadProfileImage", Form(png.ToArray(), "me.png"))).EnsureSuccessStatusCode();
-        using (var stored = Image.Load<Rgba32>(await client.GetByteArrayAsync($"/api/settings/getProfileImage/{me}")))
-            Assert.Equal(0, stored[0, 0].A);
+        using var round = TestImages.Solid(20, 20, 0, 0, 0, 0);
+        (await client.PostAsync("/api/settings/uploadProfileImage", Form(round.PngsaveBuffer(), "me.png"))).EnsureSuccessStatusCode();
+        Assert.Equal(0, TestImages.PixelOf(await client.GetByteArrayAsync($"/api/settings/getProfileImage/{me}"), _ => (0, 0))[3]);
 
         // Named as an image, but not one that can be read.
         var broken = PhotoWithGps()[..20];
@@ -108,9 +119,9 @@ public sealed class StoredContentTests
         Assert.Equal(1, await cleanup.CleanAsync(CancellationToken.None));
         Assert.Equal(0, await cleanup.CleanAsync(CancellationToken.None));
 
-        using var stored = Image.Load(await File.ReadAllBytesAsync(path));
-        Assert.Null(stored.Metadata.ExifProfile);
-        Assert.Equal((40, 30), (stored.Width, stored.Height));
+        var cleaned = await File.ReadAllBytesAsync(path);
+        Assert.False(HasExif(cleaned));
+        Assert.Equal((40, 30), TestImages.SizeOf(cleaned));
     }
 
     [Fact]

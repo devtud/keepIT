@@ -72,8 +72,7 @@ in the **[FAQ](FAQ.md)**. On Unraid, use the template in
 <details>
 <summary><strong>Docker Compose, with PostgreSQL</strong></summary>
 
-App, web server and PostgreSQL, built from a clone of this repo (which needs an ImageSharp license
-key, see **Build the image yourself**):
+App, web server and PostgreSQL, built from a clone of this repo:
 
 ```bash
 cp .env.example .env          # set JWT_KEY (32+ chars), optionally POSTGRES_PASSWORD
@@ -94,14 +93,8 @@ user default to `5432`/`keepit`/`keepit`), or give a full connection string with
 <details>
 <summary><strong>Build the image yourself</strong></summary>
 
-keepIT processes photos with [ImageSharp](https://sixlabors.com/products/imagesharp/), whose build
-needs a Six Labors license key, free for hobbyists and open-source projects
-([apply here](https://licensing.sixlabors.com)). Save it as `keepIT/keepITCore/sixlabors.lic` and
-never publish it. Pulling the ready-made image needs no key.
-
 ```bash
-docker build -f deploy/Dockerfile --secret id=sixlabors_license,src=keepIT/keepITCore/sixlabors.lic \
-  -t keepit:local .
+docker build -f deploy/Dockerfile -t keepit:local .
 ```
 
 </details>
