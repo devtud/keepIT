@@ -1,20 +1,20 @@
 #requires -Version 5
-# Builds the single-container keepIT image for Unraid (linux/amd64) and pushes it to Docker Hub.
+# Builds the single-container keepIT image for Unraid (linux/amd64) and pushes it to GitHub's registry.
 #
 # Always pushes the :dev tag — never :latest. Release tags (:X.Y.Z, :latest) come exclusively
 # from the GitHub release workflow (.github/workflows/release.yml), so a manual push can't
 # clobber what production pulls.
 #
 # Prerequisites (one-time):
-#   docker login                 # log in as richy1989
+#   docker login ghcr.io         # as devtud, with a token that may write packages
 #   docker buildx version        # buildx ships with Docker Desktop
 #
 # Usage:
-#   ./deploy/build-and-push.ps1                  # builds & pushes richy1989/keepit:dev
+#   ./deploy/build-and-push.ps1                  # builds & pushes ghcr.io/devtud/keepit:dev
 #   ./deploy/build-and-push.ps1 -Tag mybranch    # also tags/pushes :mybranch alongside :dev
 
 param(
-    [string]$Image = 'richy1989/keepit',
+    [string]$Image = 'ghcr.io/devtud/keepit',
     [string]$Tag   = 'dev'
 )
 

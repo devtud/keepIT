@@ -28,7 +28,7 @@ public static class WelcomeNote
     public static readonly string Body = """
         Hi, and welcome! We're really glad you're here. keepIT holds your notes, lists and ideas, and keeps them in sync on every device you sign in on.
 
-        Questions, ideas, or something not working? We're on GitHub, and we'd love to hear from you: https://github.com/Richy1989/keepIT/issues
+        Questions, ideas, or something not working? We're on GitHub, and we'd love to hear from you: https://github.com/devtud/keepIT/issues
 
         A few things to try:
 

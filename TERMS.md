@@ -1,16 +1,19 @@
 # Terms of Use
 
-**keepIT** · Effective 16 October 2026
+**keepIT** · Effective 2 January 2027
 
 keepIT is free, open-source software for notes: an Android app, a web app and a server you run
-yourself. It is a personal project by Richard Leopold (“the developer”), not a service. These terms
-apply when you create an account on a keepIT server, and to what you store and share with it. The
+yourself. This is an independent fork of
+[keepIT by Richard Leopold](https://github.com/Richy1989/keepIT), made by
+[devtud](https://github.com/devtud) (“the developer”) as a personal project, not a service. Richard
+Leopold has no part in it, so please don’t send them questions about it. These terms apply when
+you create an account on a server running this keepIT, and to what you store and share with it. The
 [privacy policy](PRIVACY.md) explains what happens to your data.
 
 ## In short
 
-- **keepIT is software, not a service.** The developer runs no keepIT servers, and cannot see,
-  moderate or remove anything stored on one.
+- **keepIT is software, not a service.** The developer runs no public keepIT server, and cannot
+  see, moderate or remove anything stored on yours.
 - **Each server has an operator,** who decides who may use it and may set rules of their own.
 - **Don’t use keepIT to store or share content that is illegal or that harms other people.**
 
@@ -57,11 +60,11 @@ operator of a server may close accounts on it.
 ## Changes to these terms
 
 Changes are published in this file, and every earlier version stays visible in the
-[project history](https://github.com/Richy1989/keepIT/commits/main/TERMS.md). The date at the top
+[project history](https://github.com/devtud/keepIT/commits/main/TERMS.md). The date at the top
 shows when they last changed.
 
 ## Contact
 
-Questions about these terms or about keepIT: [support@hyperstarit.org](mailto:support@hyperstarit.org),
-or [open an issue on GitHub](https://github.com/Richy1989/keepIT/issues). For content on a
+Questions about these terms or about this fork of keepIT:
+[open an issue on GitHub](https://github.com/devtud/keepIT/issues). For content on a
 particular keepIT server, contact the person who runs it.

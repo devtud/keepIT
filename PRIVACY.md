@@ -1,15 +1,18 @@
 # Privacy Policy
 
-**keepIT** · Effective 17 October 2026
+**keepIT** · Effective 2 January 2027
 
 keepIT is free, open-source software for notes: an Android app, a web app and a server you run
-yourself. It is a personal project by Richard Leopold (“the developer”), not a service. This policy
-explains what happens to your data when you use any part of keepIT.
+yourself. This is an independent fork of
+[keepIT by Richard Leopold](https://github.com/Richy1989/keepIT), made by
+[devtud](https://github.com/devtud) (“the developer”) as a personal project, not a service. Richard
+Leopold has no part in it, so please don’t send them questions about it. This policy explains
+what happens to your data when you use any part of this keepIT.
 
 ## In short
 
-- **The developer runs no keepIT servers and receives none of your data.** Not your notes, not your
-  account, not how you use the app.
+- **The developer runs no public keepIT server and receives none of your data.** Not your notes, not
+  your account, not how you use the app.
 - **No ads, no analytics, no tracking, no crash reporting, no third-party SDKs** — in the Android
   app, the web app or the server.
 - **Your notes live where you choose:** on the keepIT server you connect to, or only on your phone.
@@ -29,7 +32,7 @@ A keepIT server is run by whoever installed it — “the operator”: you on yo
 friend, family member or organisation who invited you. The operator can access what is stored on
 their server, because it is their machine, and they decide how it is backed up and protected. If
 you use someone else’s server, ask them how they handle your data; their rules apply to it. The
-developer has no access to any keepIT server.
+developer has no access to your keepIT server.
 
 ## What keepIT stores
 
@@ -37,6 +40,9 @@ developer has no access to any keepIT server.
 
 - **Your account:** your email address, your password (only as a salted hash, never in readable
   form), and, if you choose to add them, a display name and a profile picture.
+- **Single sign-on**, if the operator has set it up and you use it: your identity provider’s address
+  and the identifier it has for you, and the email address and name it sends. Such an account has no
+  password in keepIT. The provider is chosen by the operator, and its own privacy policy applies.
 - **Two-factor authentication**, if you turn it on: the key your authenticator app makes its codes
   from, and your recovery codes, only as hashes. Turning it off deletes both.
 - **Your notes and everything in them:** titles, text, checklists, colours, photos, voice
@@ -111,11 +117,11 @@ may be shared is set out in the [terms of use](TERMS.md).
 ## Other services
 
 keepIT includes no third-party services. Links you choose to open — the source code and release
-notes on GitHub, or the page to support the developer — open in your browser, and those sites’ own
+notes on GitHub, or the page to support the original author — open in your browser, and those sites’ own
 privacy policies apply.
 
-Wherever you download keepIT from — F-Droid, GitHub, Obtainium, Google Play or Docker Hub — may
-collect information about the download under its own policy.
+You download this keepIT, the Android app and the Docker image, from GitHub, which may collect
+information about the download under its own policy.
 
 ## Your control over your data
 
@@ -128,9 +134,9 @@ collect information about the download under its own policy.
   standalone mode use Settings → This phone only → Erase notes. Uninstalling the app also deletes
   everything it stored.
 - **Delete your account:** Settings → Security → Delete account on the web, or Settings → Account
-  → Delete account on Android. After you enter your password again, the server deletes your
-  account, your notes with every photo and recording in them, your lists, settings, profile
-  picture and notifications. Notes you shared are gone for everyone you shared them with; notes
+  → Delete account on Android. After you enter your password again, or your email address if the
+  account has no password, the server deletes your account, your notes with every photo and
+  recording in them, your lists, settings, profile picture and notifications. Notes you shared are gone for everyone you shared them with; notes
   others shared with you stay with their owners. This cannot be undone, so export first if you
   want a copy. Copies the operator made of the server, such as backups, are up to the operator.
 
@@ -149,12 +155,12 @@ children included.
 ## Changes to this policy
 
 Changes are published in this file, and every earlier version stays visible in the
-[project history](https://github.com/Richy1989/keepIT/commits/main/PRIVACY.md). The date at the
+[project history](https://github.com/devtud/keepIT/commits/main/PRIVACY.md). The date at the
 top shows when it last changed.
 
 ## Contact
 
-Questions about this policy or about keepIT:
-[support@hyperstarit.org](mailto:support@hyperstarit.org), or
-[open an issue on GitHub](https://github.com/Richy1989/keepIT/issues). For questions about the data
+Questions about this policy or about this fork of keepIT:
+[open an issue on GitHub](https://github.com/devtud/keepIT/issues). Issues are public, so leave
+personal details out. For questions about the data
 on a particular keepIT server, contact the person who runs it.

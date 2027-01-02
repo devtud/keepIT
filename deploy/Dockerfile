@@ -9,7 +9,7 @@
 # co-located. With no Postgres configured the API uses its SQLite fallback, and ALL writable state
 # (SQLite db, Data Protection keys, uploaded images) lives under /data — mount that to persist it.
 #
-# Build context is the repo root:  docker build -f deploy/Dockerfile -t richy1989/keepit:latest .
+# Build context is the repo root:  docker build -f deploy/Dockerfile -t ghcr.io/devtud/keepit:latest .
 
 # ---- 1. Build the React SPA (the committed OpenAPI client means no backend is needed here) ----
 FROM node:22-alpine AS web

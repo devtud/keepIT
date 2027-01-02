@@ -1865,7 +1865,7 @@ any. Note backgrounds were the first feature to need it (see "Note backgrounds")
 
 ### Single container (the headline "run your own" path)
 
-`deploy/Dockerfile` builds one image (`richy1989/keepit` on Docker Hub) bundling:
+`deploy/Dockerfile` builds one image (`ghcr.io/devtud/keepit`) bundling:
 1. the built React SPA, served by **nginx** (the public face on `:80`),
 2. the .NET API on loopback `:8080`, reverse-proxied at `/api`,
 3. an entrypoint that runs both and tears the container down if either exits, and passes
@@ -1938,30 +1938,19 @@ reconciler bring up to date.
 image (tagged `X.Y.Z` + `latest`, with the version/sha baked in for `/api/meta`), builds the
 **signed Android APK** (version name/code derived from the tag; keystore from repo secrets,
 mirrored locally by a gitignored `app/keystore.properties`), and publishes a GitHub Release
-with the APK attached. Play signs with the release key itself (uploaded through PEPK, not a
-Google-generated key), so its installs update across F-Droid and GitHub like any other.
-
-**Google Play** gets the same build as an app bundle (`bundleRelease`, beside `assembleRelease`;
-nothing in Gradle knows about Play, so F-Droid's reproducible APK is untouched). The upload is a
-`play` job of its own that runs after the GitHub Release, so a Play failure — an expired key, a
-track the app has no access to yet — never holds back GitHub, Docker or F-Droid; the bundle and its
-R8 mapping are the release job's `google-play` artifact (30 days), for re-running the job or
-uploading by hand. A beta goes to the `PLAY_BETA_TRACK` repo variable (default `beta`, Play's id
-for open testing), a release to `PLAY_RELEASE_TRACK` (default `production`), both as completed
-releases that Play then reviews. "What's new" is the release's fastlane changelog; a beta has none,
-so it names the ✨ items of `## Unreleased` and links its pre-release. The job authenticates with a
-service account's JSON key in the `PLAY_SERVICE_ACCOUNT_JSON` secret and does nothing without it.
+with the APK attached. The image goes to GitHub's registry and the APK is signed with this fork's own
+key. F-Droid and Google Play carry the original keepIT, not this fork: its Play upload was taken out
+of the workflow, and is in the original's `release.yml` should this fork ever need one.
 
 The release notes are laid out like calendarIT's (the structure is in CLAUDE.md → Releases).
 The workflow writes the frame: the `# keepIT X.Y.Z` title, the logo, and "Changes since" the
 last release. Then comes that version's `## X.Y.Z` section of `CHANGELOG.md`, its relative links
 pointed at the files as of the tag, since they'd resolve against the release page (relative
-images already resolve there). The coffee button, the Docker pull line and the APK line follow,
-then GitHub's generated list of changes. A tag without a section still releases, with a warning. **Before tagging:** bump `versionCode`/`versionName` in
-`app/app/build.gradle.kts` (F-Droid reads those literals; the code is
+images already resolve there). A line saying that this is a fork, the Docker pull line and the APK
+line follow, then GitHub's generated list of changes. A tag without a section still releases, with a warning. **Before tagging:** bump `versionCode`/`versionName` in
+`app/app/build.gradle.kts` (the code is
 `X*1000000 + Y*10000 + Z*100 + 99`, the same the workflow derives, and the workflow refuses a tag
-they disagree with before publishing anything, since F-Droid's reproducibility check would
-otherwise fail days later), add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`
+they disagree with before publishing anything), add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`
 (500 characters at most, for app users) and the `CHANGELOG.md` section (for operators). Up to
 0.8.5 the code was `X*10000 + Y*100 + Z` (805); the wider one makes room for betas.
 
@@ -1974,8 +1963,7 @@ the same workflow with three differences, each so that no one gets a beta withou
 GitHub Release is a **pre-release**: GitHub never marks it latest, and Obtainium skips it unless
 the app's *Include prereleases* is on. The Docker image is tagged `X.Y.Z-beta.N` and `beta`,
 never `latest`. And its notes are CHANGELOG.md's `## Unreleased` section, under a line saying
-what a beta is. F-Droid needs nothing: its recipe follows only tags matching `^v[\d.]+$`, so it
-never sees one. Nothing in the repository is bumped for a beta; the Gradle literals stay at the
+what a beta is. Nothing in the repository is bumped for a beta; the Gradle literals stay at the
 last release, and the workflow builds the APK as `X.Y.Z-beta.N` with versionCode
 `X*1000000 + Y*10000 + Z*100 + N`. That places every beta above the release before it and below
 its own release (`…99`), so each installs over the last and the release over all of them, from

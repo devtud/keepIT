@@ -6,6 +6,8 @@
 
 **Self-hosted notes and checklists for the web and Android.**
 
+*An independent fork of [keepIT](https://github.com/Richy1989/keepIT) by Richard Leopold.*
+
 [Run the server](#quick-start) · [Get the Android app](#get-it) · [Use Android offline](#no-server-use-it-standalone)
 
 <picture>
@@ -13,7 +15,7 @@
   <img src="images/readme/cover-desktop.webp" alt="The same pinned notes on two screens. The browser shows the light notes board, and the Android phone shows the board in dark mode." width="100%">
 </picture>
 
-[![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/richy1989/keepit)
+[![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)](https://github.com/devtud/keepIT/pkgs/container/keepit)
 [![Android](https://img.shields.io/badge/Android-app-3DDC84?logo=android&logoColor=white)](#the-android-app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
@@ -23,6 +25,29 @@ Notes, checklists, lists, reminders and sharing in a fast web app and a native A
 syncing live across your devices. It all runs on your own server: no cloud account, no
 subscription. Just want notes on your phone? The Android app also works on its own, with no server
 at all.
+
+> [!NOTE]
+> **This is a fork, not the original keepIT.** It isn't affiliated with the original project or
+> supported by it, so please [report problems here](https://github.com/devtud/keepIT/issues), not there.
+> If you want the keepIT on F-Droid and Google Play, go to
+> [Richy1989/keepIT](https://github.com/Richy1989/keepIT).
+
+## What this fork changes
+
+It started from keepIT 1.12.2 and adds:
+
+- **Single sign-on** through an OpenID Connect provider such as Authelia, Authentik or Keycloak, on
+  the web and Android, with or without passwords beside it.
+- **More careful merging** when several people or devices edit one note: an edit is applied once, and
+  changes to different words of a line give one line.
+- **Much lighter sync**: a changed note is fetched by itself, not along with all the others.
+- **Checklists on Android closer to Google Keep's**: long items wrap, the list makes room while you
+  drag, and a swipe nests an item.
+- **Nested lists** in text notes.
+- **Faster typing and ticking** in very long notes on Android.
+- **No licence key to build it**: pictures are processed by libvips instead of ImageSharp.
+
+The [CHANGELOG](CHANGELOG.md) has the details.
 
 ## Features
 
@@ -55,7 +80,7 @@ docker run -d \
   -p 8080:80 \
   -v keepit-data:/data \
   -e Jwt__Key="your-random-secret-at-least-32-chars" \
-  richy1989/keepit:latest
+  ghcr.io/devtud/keepit:latest
 ```
 
 Open **http://localhost:8080** and create your account.
@@ -146,14 +171,12 @@ without one.
 
 ### Get it
 
-<a href="http://apps.obtainium.imranr.dev/redirect.html?r=obtainium://add/https://github.com/Richy1989/keepIT"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="60"></a>
-&nbsp;&nbsp;
-<a href="https://f-droid.org/packages/org.hyperstarit.keepitapp/"><img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" alt="Get it on F-Droid" height="60"></a>
-&nbsp;&nbsp;
-<a href="https://play.google.com/store/apps/details?id=org.hyperstarit.keepitapp"><img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" height="60"></a>
+Download the APK from the [latest release](https://github.com/devtud/keepIT/releases/latest), or add
+`https://github.com/devtud/keepIT` to [Obtainium](https://github.com/ImranR98/Obtainium) to get
+updates too. This fork isn't on F-Droid or Google Play; the keepIT you find there is the original.
 
-Or download the APK from the [latest release](https://github.com/Richy1989/keepIT/releases/latest).
-Every source ships the same signed build, so you can switch between them without uninstalling.
+It is an app of its own, with its own signing key. It installs beside the original keepIT and doesn't
+update it.
 
 ### No server? Use it standalone
 
@@ -161,21 +184,8 @@ Tap **Use without a server** on the sign-in screen and everything stays on your 
 sync are off. Save a copy now and then under **Settings → Your data**. When you set up a server
 later, **Settings → This phone only → Connect to a server** uploads it all.
 
-Any 1.x app works with any 1.x server. Something that needs a newer server stays hidden until you
-update it.
-
-## Beta releases
-
-Betas (`vX.Y.Z-beta.N`) come only where you ask for them:
-
-- **Obtainium:** turn on **Include prereleases** for keepIT. Leave it on until the release after
-  your beta is out, or Android won't install the older release over it.
-- **Google Play:** join the [testers group](https://groups.google.com/g/keepit-tester), then tap
-  **Become a tester** on the [testing page](https://play.google.com/apps/testing/org.hyperstarit.keepitapp).
-- **Server:** `richy1989/keepit:beta`. Go back to `latest` once the release is out, never to an
-  older version.
-
-F-Droid never carries betas.
+Any 1.x app of this fork works with any 1.x server of it. Something that needs a newer server stays
+hidden until you update it.
 
 ## For developers
 
@@ -194,16 +204,16 @@ signed in as `test@test.com` / `Test1234#1234`. The Android app: open `app/` in 
 
 ## Support
 
-Check the **[FAQ](FAQ.md)** or [open an issue](https://github.com/Richy1989/keepIT/issues).
+Check the **[FAQ](FAQ.md)** or [open an issue](https://github.com/devtud/keepIT/issues).
 
-keepIT is free, with no accounts and no subscriptions. If it's useful to you and you'd like to say
-thanks, you can buy me a coffee. Much appreciated, never expected.
+## Credits
 
-<p align="center">
-  <a href="https://buymeacoffee.com/spaceelephant"><img src="docs/bymeacoffee.png" alt="Buy Me A Coffee" height="60"></a>
-</p>
+Most of what you see here is the work of **Richard Leopold**, who made
+[keepIT](https://github.com/Richy1989/keepIT), and of its contributors. If this fork is useful to you,
+you can [buy the original author a coffee](https://buymeacoffee.com/spaceelephant): it goes to them,
+not to this fork.
 
 keepIT collects nothing: no ads, analytics or trackers ([Privacy Policy](PRIVACY.md),
-[Terms of Use](TERMS.md)). Released under the [MIT License](LICENSE). © 2026 Richard Leopold.
+[Terms of Use](TERMS.md)). Released under the [MIT License](LICENSE). © 2026 Richard Leopold, © 2027 devtud.
 
-Google Play and the Google Play logo are trademarks of Google LLC.
+Google Keep and Google Play are trademarks of Google LLC.

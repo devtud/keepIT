@@ -1,6 +1,13 @@
 # keepIT
 
 > **This is a fork** of [Richy1989/keepIT](https://github.com/Richy1989/keepIT).
+> GitHub compiles and tests the Android app, and each push to `main` offers a signed APK under Actions
+> (`CI` → the run's summary), which installs as "keepIT dev" beside the released app.
+> **Say that it is a fork** wherever the project presents itself (README, About, policies, releases), credit
+> Richard Leopold, keep their line in `LICENSE`, and never send this fork's users to the original for
+> support or downloads.
+> **This repository is public.** Nothing about anyone's own installation goes into it: no host names,
+> addresses, people, devices or deployment notes, in files or in commit messages.
 > The app and the server change together: a server change the app should know of includes the app's side.
 
 A notes app: a React web frontend and a native Android client over a shared ASP.NET Core REST API,
@@ -140,13 +147,12 @@ every push and PR.
 ## Releases
 
 - **Release:** tag `vX.Y.Z` on `main` once CI is green there. Before that, in one `chore: prepare X.Y.Z` commit: set `versionCode` (`X*1000000 + Y*10000 + Z*100 + 99`; `release.yml` refuses a tag the literals disagree with) and `versionName` in `app/app/build.gradle.kts`, rename `CHANGELOG.md`'s `## Unreleased` to `## X.Y.Z` (operators; it becomes the GitHub release notes), and add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (≤500 chars, app users). Up to 0.8.5 the code was `X*10000 + Y*100 + Z` (805).
-- **Beta:** tag `vX.Y.Z-beta.N` (N 1–98) on `main` and bump nothing: the literals stay at the last release. CI builds it as `X.Y.Z-beta.N`, versionCode `…*100 + N` (above the last release, below its own), publishes a GitHub **pre-release** with `## Unreleased` as its notes, and tags Docker `X.Y.Z-beta.N` + `beta`, never `latest`. F-Droid's recipe follows `^v[\d.]+$` tags only, so it never builds a beta: never tag a beta in a form that matches it.
+- **Beta:** tag `vX.Y.Z-beta.N` (N 1–98) on `main` and bump nothing: the literals stay at the last release. CI builds it as `X.Y.Z-beta.N`, versionCode `…*100 + N` (above the last release, below its own), publishes a GitHub **pre-release** with `## Unreleased` as its notes, and tags Docker `X.Y.Z-beta.N` + `beta`, never `latest`.
 - **Release notes look like calendarIT's**
   ([v0.9.0](https://github.com/Richy1989/calendarIT/releases/tag/v0.9.0)): same structure, keepIT's
   logo and facts. `release.yml` writes the frame: `# keepIT X.Y.Z`, the centred `docs/logo.png`,
   the beta notice (betas only), `_Changes since \`vA.B.C\`._` (the last release), then the
-  `CHANGELOG.md` section, then the Buy Me A Coffee button (`buymeacoffee.com/spaceelephant`, the
-  same page as calendarIT's), the Docker line and the APK line. GitHub appends its PR list and the Full
+  `CHANGELOG.md` section, then a line saying that this is a fork, the Docker line and the APK line. GitHub appends its PR list and the Full
   Changelog link. So the section holds only these headings, in this order, and leaves out any
   that would be empty: `### ✨ New Features`, `### 🔧 Improvements`, `### 🔒 Security`,
   `### 🐛 Fixes`, `### 📦 Deployment & Docs`. A feature is `- Name — what it does`; every other
@@ -169,29 +175,21 @@ every push and PR.
   alone), `git tag --sort=-v:refname` lists the tags, and `CHANGELOG.md` → `## Unreleased` is what
   the next one holds so far.
 - **GitHub:** `gh` may not be signed in, and the public REST API needs no login. Runs for a commit
-  or a tag: `https://api.github.com/repos/Richy1989/keepIT/actions/runs?head_sha=<sha>` (or
+  or a tag: `https://api.github.com/repos/devtud/keepIT/actions/runs?head_sha=<sha>` (or
   `?branch=<tag>`), their jobs at `…/actions/runs/<id>/jobs`. A release: `…/releases/tags/<tag>`
   (`prerelease`, assets); `…/releases/latest` is never a beta. Parse the JSON in Python
   (`strict=False`); zsh's `echo` turns its escapes into control characters.
-- **Docker Hub:** `https://hub.docker.com/v2/repositories/richy1989/keepit/tags/?page_size=10`.
+- **Docker:** `ghcr.io/devtud/keepit`, listed at https://github.com/devtud/keepIT/pkgs/container/keepit.
   `latest` is the newest release, `beta` the newest beta, `dev` the last `deploy/build-and-push`
-  push. To check an image: `docker run -p 18080:80 -e Jwt__Key=<32+ random chars> richy1989/keepit:<tag>`
+  push. To check an image: `docker run -p 18080:80 -e Jwt__Key=<32+ random chars> ghcr.io/devtud/keepit:<tag>`
   (it serves on port 80 and refuses to start without the key), then `GET /api/meta` returns its
   version as `X.Y.Z+<sha>`.
 - **An APK:** `aapt2 dump badging <apk>` (versionCode, versionName) and
-  `apksigner verify --print-certs <apk>`, both in the SDK's `build-tools/<version>/`. The release
-  signer's SHA-256 is `2a519c472795b06bcc8ecad140ccdd16cd36b51b1a9cbaa8f6fed3635e693c3a`, the same
-  as F-Droid's `AllowedAPKSigningKeys`. A local `assembleRelease` signs through the gitignored
+  `apksigner verify --print-certs <apk>`, both in the SDK's `build-tools/<version>/`. Releases are
+  signed with this fork's own key, not the original's. A local `assembleRelease` signs through the gitignored
   `app/keystore.properties` (template: `app/keystore.properties.example`); CI signs from repository
   secrets. Never print the keystore or its passwords, and never stage them.
-- **F-Droid** (main repository, `org.hyperstarit.keepitapp`): the recipe is
-  https://gitlab.com/fdroid/fdroiddata/-/raw/master/metadata/org.hyperstarit.keepitapp.yml. It
-  follows only tags matching `^v[\d.]+$`, builds from the Gradle literals, and publishes our APK
-  only if its own build reproduces it (`Binaries` + `AllowedAPKSigningKeys`). Where a tag has got
-  to, cheapest check first: the recipe has a `Builds:` entry for its versionCode;
-  `https://f-droid.org/repo/status/build.json` lists it in `successfulBuildIds` or `failedBuilds`
-  (a reproducibility mismatch is a failure); `https://f-droid.org/api/v1/packages/org.hyperstarit.keepitapp`
-  shows what users can install. Tag to install takes 3–7 days, and that is normal.
+- **F-Droid and Google Play** carry the original keepIT (`org.hyperstarit.keepitapp`), not this fork.
 
 ## Layout
 

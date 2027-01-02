@@ -17,10 +17,10 @@ data class Credit(val name: String, val role: String, val license: String, val u
 object AboutContent {
     const val NAME = "keepIT"
     const val TAGLINE = "A modern, real-time notes app you can run yourself."
-    const val COPYRIGHT = "© 2026 Richard Leopold"
+    const val COPYRIGHT = "© 2026 Richard Leopold, © 2027 devtud"
 
     /** The terms of use, which creating an account accepts: linked from About and from sign-up. */
-    const val TERMS_URL = "https://github.com/Richy1989/keepIT/blob/main/TERMS.md"
+    const val TERMS_URL = "https://github.com/devtud/keepIT/blob/main/TERMS.md"
     const val THANKS = "keepIT is built on the work of many open-source projects. Our sincere thanks " +
         "to everyone who creates and maintains them."
 
@@ -31,17 +31,20 @@ object AboutContent {
         "Your notes live on a server you run yourself, or only on your phone: the Android app also " +
             "works entirely on its own. There are no ads, no analytics and no tracking, and no one " +
             "else ever holds your data.",
-        "keepIT is free and open-source software, released under the MIT License.",
+        "This is an independent fork of keepIT by Richard Leopold, with single sign-on and changes " +
+            "of its own. The original project isn't responsible for it and doesn't support it. Both " +
+            "are free and open-source software, released under the MIT License.",
     )
 
     val links = listOf(
-        AboutLink("source", "Source code", "github.com/Richy1989/keepIT", "https://github.com/Richy1989/keepIT"),
-        AboutLink("issues", "Report a problem", "Bugs and ideas, on GitHub", "https://github.com/Richy1989/keepIT/issues"),
-        AboutLink("releases", "What's new", "Release notes on GitHub", "https://github.com/Richy1989/keepIT/releases"),
-        AboutLink("license", "License", "MIT License", "https://github.com/Richy1989/keepIT/blob/main/LICENSE"),
-        AboutLink("privacy", "Privacy policy", "How your data is handled", "https://github.com/Richy1989/keepIT/blob/main/PRIVACY.md"),
+        AboutLink("source", "Source code", "github.com/devtud/keepIT", "https://github.com/devtud/keepIT"),
+        AboutLink("issues", "Report a problem", "Bugs and ideas, on GitHub", "https://github.com/devtud/keepIT/issues"),
+        AboutLink("releases", "What's new", "Release notes on GitHub", "https://github.com/devtud/keepIT/releases"),
+        AboutLink("license", "License", "MIT License", "https://github.com/devtud/keepIT/blob/main/LICENSE"),
+        AboutLink("privacy", "Privacy policy", "How your data is handled", "https://github.com/devtud/keepIT/blob/main/PRIVACY.md"),
         AboutLink("terms", "Terms of use", "What may be stored and shared", TERMS_URL),
-        AboutLink("support", "Support keepIT", "Buy the developer a coffee", "https://buymeacoffee.com/spaceelephant"),
+        AboutLink("original", "The original keepIT", "By Richard Leopold, on GitHub", "https://github.com/Richy1989/keepIT"),
+        AboutLink("support", "Support the original author", "Buy Richard Leopold a coffee", "https://buymeacoffee.com/spaceelephant"),
     )
 
     val androidCredits = listOf(

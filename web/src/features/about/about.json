@@ -4,50 +4,56 @@
   "description": [
     "keepIT is a notes app for the web and Android. Write notes and checklists, add photos and voice notes, set reminders, and share notes with the people you choose. Every change appears on all your devices as you make it.",
     "Your notes live on a server you run yourself, or only on your phone: the Android app also works entirely on its own. There are no ads, no analytics and no tracking, and no one else ever holds your data.",
-    "keepIT is free and open-source software, released under the MIT License."
+    "This is an independent fork of keepIT by Richard Leopold, with single sign-on and changes of its own. The original project isn't responsible for it and doesn't support it. Both are free and open-source software, released under the MIT License."
   ],
-  "copyright": "© 2026 Richard Leopold",
+  "copyright": "© 2026 Richard Leopold, © 2027 devtud",
   "links": [
     {
       "id": "source",
       "label": "Source code",
-      "detail": "github.com/Richy1989/keepIT",
-      "url": "https://github.com/Richy1989/keepIT"
+      "detail": "github.com/devtud/keepIT",
+      "url": "https://github.com/devtud/keepIT"
     },
     {
       "id": "issues",
       "label": "Report a problem",
       "detail": "Bugs and ideas, on GitHub",
-      "url": "https://github.com/Richy1989/keepIT/issues"
+      "url": "https://github.com/devtud/keepIT/issues"
     },
     {
       "id": "releases",
       "label": "What's new",
       "detail": "Release notes on GitHub",
-      "url": "https://github.com/Richy1989/keepIT/releases"
+      "url": "https://github.com/devtud/keepIT/releases"
     },
     {
       "id": "license",
       "label": "License",
       "detail": "MIT License",
-      "url": "https://github.com/Richy1989/keepIT/blob/main/LICENSE"
+      "url": "https://github.com/devtud/keepIT/blob/main/LICENSE"
     },
     {
       "id": "privacy",
       "label": "Privacy policy",
       "detail": "How your data is handled",
-      "url": "https://github.com/Richy1989/keepIT/blob/main/PRIVACY.md"
+      "url": "https://github.com/devtud/keepIT/blob/main/PRIVACY.md"
     },
     {
       "id": "terms",
       "label": "Terms of use",
       "detail": "What may be stored and shared",
-      "url": "https://github.com/Richy1989/keepIT/blob/main/TERMS.md"
+      "url": "https://github.com/devtud/keepIT/blob/main/TERMS.md"
+    },
+    {
+      "id": "original",
+      "label": "The original keepIT",
+      "detail": "By Richard Leopold, on GitHub",
+      "url": "https://github.com/Richy1989/keepIT"
     },
     {
       "id": "support",
-      "label": "Support keepIT",
-      "detail": "Buy the developer a coffee",
+      "label": "Support the original author",
+      "detail": "Buy Richard Leopold a coffee",
       "url": "https://buymeacoffee.com/spaceelephant"
     }
   ],

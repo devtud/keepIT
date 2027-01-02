@@ -26,7 +26,7 @@ public sealed class WelcomeNoteTests
         Assert.Equal("Text", note.GetProperty("type").GetString());
         Assert.Equal(WelcomeNote.Title, note.GetProperty("title").GetString());
         Assert.Equal("sky", note.GetProperty("color").GetString());
-        Assert.Contains(" https://github.com/Richy1989/keepIT/issues\n", note.GetProperty("body").GetString());
+        Assert.Contains(" https://github.com/devtud/keepIT/issues\n", note.GetProperty("body").GetString());
         Assert.True(note.GetProperty("isOwner").GetBoolean());
         Assert.False(note.GetProperty("isShared").GetBoolean());
         Assert.False(note.GetProperty("isPinned").GetBoolean());

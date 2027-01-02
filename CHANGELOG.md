@@ -1,7 +1,16 @@
 # Changelog
 
-What changed in each keepIT release, for people running the server and for users of the Android
-app. Earlier versions are on the [releases page](https://github.com/Richy1989/keepIT/releases).
+What changed in each release of this fork of keepIT, for people running the server and for users of
+the Android app. Up to 1.12.2 they are releases of the
+[original keepIT](https://github.com/Richy1989/keepIT) by Richard Leopold, which may use the same version
+numbers after that for something else.
+
+## Unreleased
+
+### 📦 Deployment & Docs
+
+- The README, About page, welcome note, privacy policy and terms now say that this is an independent
+  fork, and lead to this repository for downloads and problems. The original author keeps their credit.
 
 ## 1.13.1
 
@@ -76,6 +85,11 @@ app. Earlier versions are on the [releases page](https://github.com/Richy1989/ke
   `Auth__Oidc__ClientSecret`, `Auth__Oidc__Name`, `Auth__Oidc__AllowSignUp` and `Auth__PasswordLogin`.
 - Pictures are processed by libvips instead of ImageSharp, and building the image no longer needs a
   license key.
+
+## The original keepIT
+
+Everything from here down was released by the original project. Its earlier versions are on its
+[releases page](https://github.com/Richy1989/keepIT/releases).
 
 ## 1.12.2
 
